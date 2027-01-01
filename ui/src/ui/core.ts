@@ -1,6 +1,6 @@
 /* ─── Core: Flow Tracking & Whitelist ─── */
 
-import { fetchWhitelistEntries } from '../api';
+import { fetchWhitelistEntries, getWasmFlowTimeoutSeconds } from '../api';
 import { state } from '../state';
 import { nowTimeStr, formatTimestampToTimeStr } from '../utils';
 import type { FlowEntry, StreamEvent } from '../types';
@@ -93,18 +93,19 @@ export function trackFlow(data: { src: string; dst: string; dport: number; src_h
   import('./render').then(m => m.renderActiveFlowsList());
 }
 
-// Expire flows after 5s unless selected
+// Expire flows using live Flow Timeout slider setting unless selected
 setInterval(() => {
   const now = Date.now();
+  const ttlMs = (getWasmFlowTimeoutSeconds() || 5) * 1000;
   const initialLen = state.recentFlows.length;
   state.recentFlows = state.recentFlows.filter(f => {
     const sel = isFlowSelected(f);
-    return (now - f.lastSeen) < 5000 || sel;
+    return (now - f.lastSeen) < ttlMs || sel;
   });
   if (state.recentFlows.length !== initialLen) {
     import('./render').then(m => m.renderActiveFlowsList());
   }
-}, 2000);
+}, 1500);
 
 export function prependToStream(data: any, isAnomaly: boolean): void {
   if (!state.streamEvents) state.streamEvents = [];

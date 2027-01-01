@@ -70,6 +70,28 @@
     }
 }
 
+/* Keep header controls completely unclipped even at Tauri minimum 960x620 */
+@media (max-width: 1080px) {
+    .top-nav-overlay {
+        padding: 6px 10px;
+        gap: 6px;
+    }
+    .top-nav-overlay .nav-actions {
+        gap: 4px;
+    }
+    .top-nav-overlay .nav-actions .btn-outline {
+        padding: 0 6px;
+        font-size: 0.64rem;
+    }
+    .top-nav-overlay .header-clock-hud .clock-label {
+        display: none;
+    }
+    .mode-pill {
+        padding: 2px 5px;
+        margin-left: 4px;
+    }
+}
+
 /* --------------------------------------
    Left Floating Terminal Overlay (Shrunk)
    -------------------------------------- */
@@ -84,7 +106,7 @@
     pointer-events: auto;
     display: flex;
     flex-direction: column;
-    resize: horizontal;
+    resize: none;
     overflow: hidden;
 }
 
@@ -102,9 +124,8 @@
     pointer-events: auto;
     display: flex;
     flex-direction: column;
-    resize: horizontal;
+    resize: none;
     overflow: hidden;
-    direction: rtl; /* For resize handle on the left */
 }
 
 .right-overlay > .glass-panel {

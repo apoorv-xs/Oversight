@@ -37,14 +37,7 @@ export function renderStreamList(): void {
     if (!listEl) return;
     if (!state.streamEvents) state.streamEvents = [];
 
-    const isUserLaptop = (eventOrFlow: any): boolean => {
-      const srcHost = (eventOrFlow.src_host || '').toLowerCase();
-      const dstHost = (eventOrFlow.dst_host || '').toLowerCase();
-      const src = (eventOrFlow.src || '').toLowerCase();
-      const dst = (eventOrFlow.dst || '').toLowerCase();
-      const isUk = (v: string) => v.includes('laptop-uk') || v.includes('laptop_uk') || v.includes('laptop uk');
-      return isUk(srcHost) || isUk(dstHost) || isUk(src) || isUk(dst);
-    };
+    const isUserLaptop = (_eventOrFlow: any): boolean => false;
 
     const leftAnomalies = document.getElementById('aiAnomalies');
     if (leftAnomalies) {
@@ -61,11 +54,18 @@ export function renderStreamList(): void {
     }
 
     if (!state.streamEvents.length) {
-      listEl.innerHTML = `<div class="radar-empty-state"><div class="radar-sweep-scanner"></div><span class="radar-empty-title">SYSTEM SECURE</span><span class="radar-empty-subtitle">MONITORING PACKET VECTORSTREAM</span></div>`;
+      const title = state.isCapturing ? 'MONITORING FLOWS' : 'ENGINE PAUSED';
+      const sub = state.isCapturing ? 'WAITING FOR FIRST PACKET' : 'CLICK START ENGINE TO RESUME';
+      listEl.innerHTML = `<div class="radar-empty-state"><div class="radar-sweep-scanner"></div><span class="radar-empty-title">${title}</span><span class="radar-empty-subtitle">${sub}</span></div>`;
     }
 
     const anomalyListEl = document.getElementById('anomalyStreamList');
     if (!anomalyListEl) return;
+
+    // Pause card rebuild while user hovers/interacts inside anomaly list so clicks never detach.
+    if (anomalyListEl.matches(':hover') || anomalyListEl.contains(document.activeElement)) {
+      return;
+    }
 
     if (state.upperLeftFilter === 'SAFE') {
       renderSafeView(anomalyListEl, isUserLaptop);
@@ -272,8 +272,9 @@ export function showExplainabilityModal(eventId: string): void {
   const srcDisplay = event.src_host && event.src_host !== event.src ? `${event.src_host} (${event.src})` : event.src;
   const dstDisplay = event.dst_host && event.dst_host !== event.dst ? `${event.dst_host} (${event.dst})` : event.dst;
   const errorVal = event.reconstruction_error ? Number(event.reconstruction_error).toFixed(5) : '0.00000';
-  const thresholdVal = state.adaptive?.model_threshold ? Number(state.adaptive.model_threshold).toFixed(5) : '0.03850';
-  const ratio = state.adaptive?.model_threshold ? (Number(event.reconstruction_error || 0) / state.adaptive.model_threshold).toFixed(1) : '1.0';
+  const liveThresh = state.adaptive?.model_threshold ? Number(state.adaptive.model_threshold) : 0;
+  const thresholdVal = liveThresh > 0 ? liveThresh.toFixed(5) : 'N/A';
+  const ratio = liveThresh > 0 ? (Number(event.reconstruction_error || 0) / liveThresh).toFixed(1) : 'N/A';
 
   const featureLabels: Record<string, string> = {
     'dur': 'Flow Duration',
@@ -456,7 +457,12 @@ export function renderActiveFlowsList(): void {
 
     const countEl = document.getElementById('activeFlowsCount');
     const barFlows = document.getElementById('barFlows');
-    if (countEl) countEl.innerText = String(displayFlows.length);
+    if (countEl) {
+      countEl.innerText =
+        state.rightPanelFilter === 'ALL'
+          ? String(displayFlows.length)
+          : `${displayFlows.length}/${state.recentFlows.length}`;
+    }
     if (barFlows) barFlows.innerText = String(state.recentFlows.length);
 
     let scopeEl = listEl.querySelector('.cyber-radar-scope') as HTMLElement | null;
@@ -483,14 +489,14 @@ export function renderActiveFlowsList(): void {
 
       const blipsHtml = displayFlows.map(f => {
         let top = 50, left = 50;
-        const hash = Array.from(f.src).reduce((acc, char) => acc + char.charCodeAt(0), 0);
+        const hash = Array.from(`${f.src}:${f.dst}:${f.dport}`).reduce((acc, char) => acc + char.charCodeAt(0), 0);
         const angle = (hash % 360) * Math.PI / 180;
         const isLocal = checkIsLocalConnection(f.src, f.dst);
         if (!isLocal) { const dist = 20 + (hash % 25); top = 50 - (Math.sin(angle) * dist); left = 50 + (Math.cos(angle) * dist); }
-        else { const dist = 5 + (hash % 10); top = 50 - (Math.sin(angle) * dist); left = 50 + (Math.cos(angle) * dist); }
+        else { const dist = 8 + (hash % 14); top = 50 - (Math.sin(angle) * dist); left = 50 + (Math.cos(angle) * dist); }
         const isSel = isFlowSelected(f);
         const cls = `radar-blip ${f.isAnomaly ? 'is-anomaly' : ''} ${isSel ? 'is-selected' : ''}`.trim();
-        const size = f.isAnomaly ? 8 : 4;
+        const size = f.isAnomaly ? 8 : 5;
         return `<div class="${cls}" style="top:${top}%;left:${left}%;width:${size}px;height:${size}px;" title="${escapeHtml(f.src)} -&gt; ${escapeHtml(f.dst)}:${Number(f.dport) || 0}" data-flow-id="${escapeHtml(f.id)}">${f.isAnomaly ? '<div class="radar-blip-ring"></div>' : ''}</div>`;
       }).join('');
       if (blipsContainer) {

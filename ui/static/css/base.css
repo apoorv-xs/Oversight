@@ -223,12 +223,72 @@ header.top-nav-overlay .mode-pill {
 .modal-overlay:not(.active),
 .conn-drawer-overlay:not(.open),
 .notif-overlay:not(.active),
-#globeFallbackSvg {
+#globeFallbackSvg,
+#globe2dFallback {
     pointer-events: none;
+}
+
+.modal-overlay:not(.active),
+.conn-drawer-overlay:not(.open),
+.notif-overlay:not(.active) {
+    visibility: hidden;
 }
 
 .toast-container .toast {
     pointer-events: auto;
+}
+
+/* Sprint 5B Visual & Readability Polish */
+#btnToggleCapture {
+    white-space: nowrap;
+    padding: 4px 10px;
+    font-size: 0.72rem;
+}
+
+#btnRunScan {
+    background: rgba(94, 199, 192, 0.14);
+    border: 1px solid rgba(94, 199, 192, 0.55);
+    color: #e2e8f0;
+}
+
+#btnRunScan:hover {
+    background: rgba(94, 199, 192, 0.24);
+    color: #ffffff;
+}
+
+.matrix-line {
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.matrix-line .btn-outline,
+.matrix-line .btn-mark-safe {
+    white-space: nowrap;
+}
+
+.notif-desc {
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+.conn-table-scroll {
+    padding-bottom: 14px;
+}
+
+.conn-allowlist-form input {
+    flex: 1;
+    min-width: 240px;
+}
+
+#labelSensitivityPreset,
+.radar-status-label {
+    font-size: max(10.5px, 0.66rem) !important;
+}
+
+.tbl-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
 }
 
 /* Sprint 4D/4E Readability & Hit-Target Floor */

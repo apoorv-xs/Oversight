@@ -7,7 +7,7 @@ import { pushTableRow, getFilteredRows, type TableDriver } from './ui/table';
 import { audio } from './audio';
 import { heartbeatViz } from './heartbeat';
 import { confidenceViz } from './confidence';
-import { formatTimestampToTimeStr, nowTimeStr, isValidIpOrCidr, ipMatchesAllowlistEntry, escapeHtml } from './utils';
+import { formatTimestampToTimeStr, nowTimeStr, isValidIpOrCidr, ipMatchesAllowlistEntry, isProtectedLocalIp, escapeHtml } from './utils';
 
 export const isTauri =
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -242,12 +242,22 @@ function applyTick(tick: TelemetryTick): void {
   if (elFill) elFill.style.width = `${Math.min(100, Math.round(tick.adaptive_pct))}%`;
   const elEngine = document.getElementById('barEngineStatus');
   if (elEngine) {
-    elEngine.textContent = !isTauri
-      ? 'WASM DEMO'
-      : tick.capture_status === 'live'
-        ? 'LIVE CAPTURE'
-        : 'DEMO FALLBACK';
-    elEngine.style.color = tick.is_capturing ? 'var(--status-safe)' : 'var(--text-secondary)';
+    if (!tick.is_capturing) {
+      elEngine.textContent = 'PAUSED';
+      elEngine.style.color = 'var(--text-secondary)';
+    } else {
+      elEngine.textContent = !isTauri
+        ? 'WASM DEMO'
+        : tick.capture_status === 'live'
+          ? 'LIVE CAPTURE'
+          : 'DEMO FALLBACK';
+      elEngine.style.color = 'var(--status-safe)';
+    }
+  }
+  const undoBtn = document.getElementById('btnUndoRetrain') as HTMLButtonElement | null;
+  if (undoBtn && typeof tick.undo_depth === 'number') {
+    undoBtn.disabled = tick.undo_depth === 0;
+    undoBtn.title = tick.undo_depth === 0 ? 'Nothing to undo yet' : `Undo last model update (${tick.undo_depth} available)`;
   }
 
   const demoBtn = document.getElementById('btnToggleDemo');
@@ -379,6 +389,11 @@ export function handleStartCapture(clearUi = false): void {
     btnToggle.textContent = 'Stop Engine';
     btnToggle.classList.add('is-active');
   }
+  const elEngine = document.getElementById('barEngineStatus');
+  if (elEngine) {
+    elEngine.textContent = isTauri ? 'STARTING...' : 'WASM DEMO';
+    elEngine.style.color = 'var(--status-safe)';
+  }
   if (clearUi) clearDashboardUi();
   initSocketEvents();
   if (audio.isEnabled) audio.startHum();
@@ -397,6 +412,11 @@ export function handleStopCapture(errorMsg: string | null = null): void {
   if (btnToggle) {
     btnToggle.textContent = 'Start Engine';
     btnToggle.classList.remove('is-active');
+  }
+  const elEngine = document.getElementById('barEngineStatus');
+  if (elEngine) {
+    elEngine.textContent = 'PAUSED';
+    elEngine.style.color = 'var(--text-secondary)';
   }
   audio.stopHum();
   if (state.radarSweepInterval) {
@@ -682,6 +702,14 @@ export async function retrainNormalFlow(
 }
 
 export async function blockIp30m(ip: string): Promise<void> {
+  if (isProtectedLocalIp(ip)) {
+    showSystemToast(
+      'PROTECTED ADDRESS',
+      `Blocked action rejected: ${ip} is a loopback, LAN, link-local, or protected address.`,
+      true
+    );
+    return;
+  }
   try {
     if (isTauri) {
       const { invoke } = await import('@tauri-apps/api/core');

@@ -8,8 +8,13 @@ export function nowTimeStr(): string {
 export function formatTimestampToTimeStr(isoString: string | undefined): string {
   try {
     if (!isoString) return nowTimeStr();
-    const d = new Date(isoString);
-    if (isNaN(d.getTime())) return nowTimeStr();
+    const raw = String(isoString).trim();
+    if (!raw) return nowTimeStr();
+    // Handle numeric Unix epoch ms/s strings from Rust backend
+    const d = /^\d+$/.test(raw)
+      ? new Date(raw.length <= 10 ? Number(raw) * 1000 : Number(raw))
+      : new Date(raw);
+    if (isNaN(d.getTime()) || d.getFullYear() < 2000) return nowTimeStr();
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   } catch {
     return nowTimeStr();
@@ -20,10 +25,16 @@ export function makeId(): string {
   return `flow-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 }
 
-export function alertTitle(data: { alert_type?: string }): string {
-  return data.alert_type === 'Threat Intelligence Blocklist'
-    ? 'Known Malicious IP Detected'
-    : 'AI Behavioral Anomaly Detected';
+export function alertTitle(data: { alert_type?: string; stage?: string; is_blocklist?: boolean }): string {
+  if (
+    data.is_blocklist ||
+    data.stage === 'Stage 1' ||
+    data.alert_type === 'Threat Intelligence Blocklist' ||
+    (data.alert_type && data.alert_type.includes('Known Malicious'))
+  ) {
+    return 'Known Malicious IP (Stage 1)';
+  }
+  return 'AI Behavioral Anomaly (Stage 2)';
 }
 
 /** Returns only the arcs that should appear on the globe (filtered by type & lock-on). */
@@ -94,6 +105,26 @@ export function checkIsLocalIp(ip: string): boolean {
 /** Determines if both source and destination endpoints of a connection are local. */
 export function checkIsLocalConnection(src: string, dst: string): boolean {
   return checkIsLocalIp(src) && checkIsLocalIp(dst);
+}
+
+/** Mirrors Rust anti-lockout guard for loopback, RFC1918, link-local, and CGNAT IPs. */
+export function isProtectedLocalIp(ip: string): boolean {
+  const s = (ip || '').trim().toLowerCase();
+  if (!s) return true;
+  if (s === '::1' || s === 'localhost' || s.startsWith('fe80:') || s.startsWith('fc00:') || s.startsWith('fd00:')) {
+    return true;
+  }
+  const num = parseIpv4(s);
+  if (num === null) return false;
+  const a = (num >>> 24) & 0xff;
+  const b = (num >>> 16) & 0xff;
+  if (a === 127 || a === 10 || a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true;
+  return false;
 }
 
 /** Strictly escapes HTML special characters to prevent DOM XSS. */
