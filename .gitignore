@@ -1,0 +1,26 @@
+# Rust & Cargo build outputs
+/target/
+**/target/
+**/*.rs.bk
+
+# Node & Vite build outputs
+node_modules/
+ui/node_modules/
+ui/dist/
+
+# Local runtime artifacts & scratch logs
+artifacts/
+*.log
+*.tmp
+*.zip
+SHA256SUMS.txt
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Keep model weights, parity fixtures, and curated README media
+!assets/
+!docs/media/
