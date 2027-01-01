@@ -1,0 +1,127 @@
+/* Stats Overview */
+.stream-stats {
+    display: flex;
+    gap: var(--space-4);
+    margin-bottom: var(--space-4);
+    align-items: center;
+}
+
+.stat-box {
+    display: flex;
+    flex-direction: column;
+}
+
+.stat-box.interactive {
+    cursor: pointer;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    transition: all var(--transition-fast);
+    user-select: none;
+    min-width: 90px;
+}
+
+.stat-box.interactive:hover {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.2);
+}
+
+.stat-box.interactive.active {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--accent-blue);
+    box-shadow: 0 0 10px rgba(0, 145, 255, 0.2);
+}
+
+#statBoxAnomalies.active {
+    border-color: var(--status-danger);
+    box-shadow: 0 0 10px rgba(255, 42, 42, 0.25);
+}
+
+#statBoxAnomalies.active .stat-value {
+    text-shadow: 0 0 8px var(--status-danger);
+}
+
+#statBoxSafe.active {
+    border-color: var(--status-safe);
+    box-shadow: 0 0 10px rgba(0, 230, 118, 0.25);
+}
+
+#statBoxSafe.active .stat-value {
+    color: var(--status-safe) !important;
+    text-shadow: 0 0 8px var(--status-safe);
+}
+
+.stat-label {
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.stat-value {
+    font-size: 1.2rem;
+    font-weight: 700;
+}
+
+.stat-value.danger {
+    color: var(--status-danger);
+}
+
+/* Custom Scrollbars for Lists */
+.active-flows-list,
+.terminal-stream {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.25) rgba(255, 255, 255, 0.01);
+}
+
+.active-flows-list::-webkit-scrollbar,
+.terminal-stream::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+    display: block !important;
+}
+
+.active-flows-list::-webkit-scrollbar-thumb,
+.terminal-stream::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 4px;
+}
+
+.active-flows-list::-webkit-scrollbar-thumb:hover,
+.terminal-stream::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+/* Tech Value (Cyber Styling) */
+.tech-value {
+    font-family: 'Courier New', Courier, monospace;
+    font-variant-numeric: slashed-zero;
+    font-feature-settings: "zero" 1;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+    text-shadow: 0 0 8px rgba(255, 255, 255, 0.25);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    display: inline-block;
+}
+
+.tech-value.danger {
+    color: var(--status-danger);
+    text-shadow: 0 0 10px rgba(255, 42, 42, 0.6);
+}
+
+.tech-value.safe {
+    color: var(--status-safe);
+    text-shadow: 0 0 10px rgba(0, 230, 118, 0.6);
+}
+
+.tech-value.accent {
+    color: var(--accent-blue);
+    text-shadow: 0 0 10px rgba(255, 255, 255, 0.3);
+}
+
+.tech-value.warn {
+    color: var(--status-warn);
+    text-shadow: 0 0 10px rgba(255, 179, 0, 0.6);
+}

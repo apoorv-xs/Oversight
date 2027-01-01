@@ -1,0 +1,199 @@
+/* Active Flows List */
+.active-flows-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-right: 4px;
+}
+
+.flow-item {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 0.72rem;
+    color: rgba(255, 255, 255, 0.6);
+    cursor: pointer;
+    transition: var(--transition-fast);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.flow-item:hover {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.2);
+    color: rgba(255, 255, 255, 0.95);
+}
+
+.flow-item.is-selected {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--accent-blue);
+    color: #ffffff;
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.15);
+}
+
+.flow-item.is-anomaly {
+    border-left: 3px solid var(--status-danger);
+    color: #ffffff;
+}
+
+.flow-item.is-anomaly.is-selected {
+    background: rgba(255, 51, 102, 0.12);
+    border-color: var(--status-danger);
+    box-shadow: 0 0 12px rgba(255, 51, 102, 0.2);
+}
+
+.flow-item.is-safe {
+    border-left: 3px solid var(--status-safe);
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.flow-item.is-safe.is-selected {
+    background: rgba(0, 245, 200, 0.12);
+    border-color: var(--status-safe);
+    box-shadow: 0 0 12px rgba(0, 245, 200, 0.2);
+}
+
+.btn-mark-safe {
+    background: transparent;
+    border: 1px solid var(--status-safe);
+    color: var(--status-safe);
+    font-size: 0.62rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 3px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all var(--transition-fast);
+}
+
+.btn-mark-safe:hover {
+    background: rgba(0, 230, 118, 0.15);
+    box-shadow: 0 0 6px rgba(0, 230, 118, 0.3);
+}
+
+.flow-hosts {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: inherit;
+    font-weight: 600;
+    width: 100%;
+}
+
+.flow-hosts span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.flow-hosts span:nth-child(1),
+.flow-hosts span:nth-child(3) {
+    flex: 1;
+    min-width: 0;
+}
+
+.flow-hosts span:nth-child(2) {
+    flex-shrink: 0;
+    color: var(--text-tertiary);
+}
+
+.flow-meta {
+    color: var(--text-tertiary);
+    font-size: 0.65rem;
+    display: flex;
+    justify-content: space-between;
+}
+
+/* Matrix Waterfall (Live AI Stream) */
+.matrix-item {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.72rem;
+    padding: 8px 10px;
+    background: transparent;
+    color: var(--text-secondary);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+    text-shadow: 0 0 4px rgba(255, 255, 255, 0.15);
+}
+
+.matrix-item:hover {
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--accent-blue);
+}
+
+.matrix-item.is-selected {
+    background: rgba(255, 255, 255, 0.08);
+    border-left: 3px solid var(--accent-blue);
+    padding-left: 7px;
+}
+
+.matrix-item.is-normal {
+    color: rgba(255, 255, 255, 0.35);
+    text-shadow: none;
+}
+
+.matrix-item.is-normal:hover {
+    background: rgba(255, 255, 255, 0.03);
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.matrix-item.is-normal.is-selected {
+    background: rgba(255, 255, 255, 0.06);
+    border-left: 3px solid rgba(255, 255, 255, 0.25);
+    padding-left: 7px;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.matrix-item.is-anomaly {
+    color: var(--status-danger);
+    border-bottom: 1px solid rgba(255, 42, 42, 0.15);
+    text-shadow: 0 0 6px rgba(255, 42, 42, 0.6);
+    animation: matrix-glitch 0.3s cubic-bezier(.25, .46, .45, .94) both;
+}
+
+.matrix-item.is-anomaly:hover {
+    background: rgba(255, 42, 42, 0.05);
+    color: #ff4444;
+}
+
+.matrix-item.is-anomaly.is-selected {
+    background: rgba(255, 42, 42, 0.15);
+    border-left: 3px solid var(--status-danger);
+    padding-left: 7px;
+}
+
+.matrix-item.is-safe {
+    color: var(--text-tertiary);
+    text-shadow: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.matrix-item.is-safe.is-selected {
+    background: rgba(255, 255, 255, 0.05);
+    border-left: 3px solid var(--text-tertiary);
+    padding-left: 7px;
+}
+
+.matrix-line {
+    display: flex;
+    justify-content: space-between;
+}
+
+@keyframes matrix-glitch {
+    0%   { transform: translate(0); }
+    20%  { transform: translate(-2px, 1px); }
+    40%  { transform: translate(-1px, -1px); }
+    60%  { transform: translate(2px, 1px); }
+    80%  { transform: translate(1px, -1px); }
+    100% { transform: translate(0); }
+}

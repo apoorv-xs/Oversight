@@ -1,0 +1,322 @@
+/* Cyber HUD Overlays */
+.cyber-hud-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 1;
+    pointer-events: none;
+    background:
+        radial-gradient(circle at center, transparent 35%, rgba(0, 0, 0, 0.5) 85%),
+        linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%),
+        linear-gradient(90deg, rgba(255, 42, 42, 0.005), rgba(255, 255, 255, 0.003), rgba(255, 255, 255, 0.005));
+    background-size: 100% 100%, 100% 4px, 6px 100%;
+    opacity: 0.75;
+}
+
+/* Header Clock */
+.header-clock-hud {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin-right: var(--space-3);
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    padding-right: var(--space-4);
+    pointer-events: none;
+    user-select: none;
+    align-self: center;
+}
+
+.clock-label {
+    font-size: 0.55rem;
+    font-family: 'Inter', sans-serif;
+    color: var(--text-tertiary);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-weight: 800;
+    line-height: 1;
+    margin-bottom: 3px;
+}
+
+.clock-time {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.85);
+    text-shadow: 0 0 6px rgba(255, 255, 255, 0.2);
+    letter-spacing: -0.01em;
+    line-height: 1;
+}
+
+/* Radar Empty State */
+.radar-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-8) var(--space-4);
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    border: 1px dashed rgba(255, 255, 255, 0.04);
+    background: rgba(255, 255, 255, 0.01);
+    margin-top: var(--space-6);
+    user-select: none;
+    box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.4);
+}
+
+.radar-sweep-scanner {
+    width: 60px;
+    height: 60px;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 50%;
+    position: relative;
+    margin-bottom: var(--space-4);
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.01) 0%, transparent 70%);
+}
+
+.radar-sweep-scanner::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    background: #ffffff;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 8px #ffffff;
+}
+
+.radar-sweep-scanner::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, rgba(255, 255, 255, 0.2) 0deg, transparent 120deg, transparent 360deg);
+    animation: radar-sweep-spin 3.5s linear infinite;
+}
+
+@keyframes radar-sweep-spin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+}
+
+.radar-empty-title {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--text-primary);
+    margin-bottom: 4px;
+    text-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+}
+
+.radar-empty-subtitle {
+    font-family: 'Inter', sans-serif;
+    font-size: 0.58rem;
+    font-weight: 600;
+    color: var(--text-tertiary);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+/* Cyber Threat Radar */
+.radar-hud-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+}
+
+.radar-status-label {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.15em;
+    color: rgba(255, 255, 255, 0.3);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    text-align: center;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.radar-pulse-indicator {
+    width: 4px;
+    height: 4px;
+    background-color: var(--status-safe);
+    border-radius: 50%;
+    display: inline-block;
+    box-shadow: 0 0 6px var(--status-safe);
+    animation: radar-pulse-glow 1.5s infinite ease-in-out;
+}
+
+@keyframes radar-pulse-glow {
+    0%   { opacity: 0.3; transform: scale(0.8); }
+    50%  { opacity: 1; transform: scale(1.2); }
+    100% { opacity: 0.3; transform: scale(0.8); }
+}
+
+.cyber-radar-scope {
+    position: relative;
+    width: 90%;
+    aspect-ratio: 1;
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 50%;
+    border: 1px solid rgba(0, 230, 118, 0.2);
+    box-shadow: inset 0 0 20px rgba(0, 230, 118, 0.1);
+    overflow: hidden;
+    margin: 0 auto;
+    max-width: 175px;
+}
+
+.cyber-radar-grid {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle, transparent 30%, rgba(0, 230, 118, 0.1) 31%, transparent 32%),
+        radial-gradient(circle, transparent 60%, rgba(0, 230, 118, 0.1) 61%, transparent 62%),
+        linear-gradient(to right, transparent 49.5%, rgba(0, 230, 118, 0.15) 50%, transparent 50.5%),
+        linear-gradient(to bottom, transparent 49.5%, rgba(0, 230, 118, 0.15) 50%, transparent 50.5%);
+}
+
+.cyber-radar-center {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    background: var(--status-safe);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 8px var(--status-safe);
+}
+
+.cyber-radar-sweep {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, rgba(0, 230, 118, 0.3) 0deg, transparent 60deg, transparent 360deg);
+    animation: cyber-radar-spin 4s linear infinite;
+}
+
+@keyframes cyber-radar-spin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+}
+
+.radar-blip {
+    position: absolute;
+    background: var(--status-safe);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 6px var(--status-safe);
+    cursor: pointer;
+    transition: transform 0.2s, opacity 0.3s ease;
+    z-index: 2;
+    animation: radar-blip-pop 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+@keyframes radar-blip-pop {
+    from { opacity: 0; transform: translate(-50%, -50%) scale(0); }
+    to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+.radar-blip:hover,
+.radar-blip.is-selected {
+    transform: translate(-50%, -50%) scale(1.5);
+    background: #ffffff;
+    box-shadow: 0 0 10px #ffffff;
+}
+
+.radar-blip.is-anomaly {
+    background: var(--status-danger);
+    box-shadow: 0 0 8px var(--status-danger);
+    z-index: 3;
+}
+
+.radar-blip-ring {
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    right: -4px;
+    bottom: -4px;
+    border: 1px solid var(--status-danger);
+    border-radius: 50%;
+    animation: radar-pulse 1.5s infinite ease-out;
+}
+
+.cyber-radar-legend {
+    display: flex;
+    justify-content: center;
+    gap: 16px;
+    font-size: 0.7rem;
+    font-family: 'Courier New', Courier, monospace;
+    font-weight: 600;
+    margin-top: 6px;
+    padding-top: 0;
+    transition: opacity 0.3s ease;
+}
+
+.radar-standby-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(1.5px);
+    -webkit-backdrop-filter: blur(1.5px);
+    transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 5;
+    border-radius: 50%;
+    user-select: none;
+    text-align: center;
+    padding: var(--space-4);
+}
+
+.radar-standby-overlay.is-active {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Heartbeat ECG */
+.heartbeat-container {
+    width: 100%;
+    height: 50px;
+    margin-bottom: 8px;
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    position: relative;
+    flex-shrink: 0;
+}
+
+#heartbeatCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}

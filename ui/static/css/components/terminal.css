@@ -1,0 +1,58 @@
+/* Terminal Stream */
+.terminal-stream {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.68rem;
+    background: rgba(0, 0, 0, 0.5);
+    color: rgba(255, 255, 255, 0.5);
+    padding: 8px;
+    border-radius: var(--radius-sm);
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+@keyframes slide-down {
+    from { opacity: 0; transform: translateY(-8px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.terminal-line {
+    margin-bottom: 4px;
+    word-break: break-all;
+    line-height: 1.4;
+    animation: slide-down 0.2s ease-out;
+}
+
+/* Filters */
+.stream-filters {
+    display: flex;
+    gap: 4px;
+    background: rgba(255, 255, 255, 0.05);
+    padding: 2px;
+    border-radius: 4px;
+}
+
+.filter-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: 4px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+.filter-btn.active {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
+}
+
+#aiStreamList.filter-anomalies .log-normal {
+    display: none !important;
+}
