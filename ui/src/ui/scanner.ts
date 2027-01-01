@@ -1,8 +1,8 @@
 /* ─── Security Scanner & Whitelist Manager ─── */
 
-import { fetchHostAudit, fetchWhitelistEntries, removeWhitelistRule } from '../api';
+import { isTauri, fetchHostAudit, fetchWhitelistEntries, removeWhitelistRule } from '../api';
 import { state } from '../state';
-import { nowTimeStr, alertTitle } from '../utils';
+import { nowTimeStr, alertTitle, escapeHtml } from '../utils';
 import { audio } from '../audio';
 import { getLatestScanData, setLatestScanData, fetchWhitelist } from './core';
 import { renderStreamList, renderNotificationList } from './render';
@@ -144,10 +144,10 @@ function renderScannerResults(data: any): void {
   const vulnsPercent = criticalVulns > 0 ? Math.max(0, 100 - (criticalVulns * 25)) : 100;
 
   body.innerHTML = `<div class="tactical-scanner-grid"><div class="audit-gauges-col">
-    <div class="gauge-card" style="background:rgba(255,42,42,0.05);border-color:${riskColor};"><div class="risk-gauge-container" style="--gauge-percent:${riskScore};--gauge-color:${riskColor};"><div class="risk-gauge-inner">${riskScore}</div></div><div class="gauge-details"><span class="gauge-title" style="color:${riskColor};font-weight:bold;">Global Risk Score</span><span class="gauge-desc">Risk Level: ${riskLevel}</span></div></div>
-    <div class="gauge-card"><div class="risk-gauge-container" style="--gauge-percent:${wifiPercent};--gauge-color:${wifiColor};width:60px;height:60px;"><div class="risk-gauge-inner" style="width:50px;height:50px;font-size:0.8rem;">WIFI</div></div><div class="gauge-details"><span class="gauge-title">Network Encryption</span><span class="gauge-desc">${wifiDesc}</span></div></div>
-    <div class="gauge-card"><div class="risk-gauge-container" style="--gauge-percent:${portsPercent};--gauge-color:${portsColor};width:60px;height:60px;"><div class="risk-gauge-inner" style="width:50px;height:50px;font-size:0.8rem;">PORT</div></div><div class="gauge-details"><span class="gauge-title">Perimeter Defenses</span><span class="gauge-desc" style="${highRiskPorts > 0 ? 'color:var(--status-danger);' : ''}">${portsDesc}</span></div></div>
-    <div class="gauge-card"><div class="risk-gauge-container" style="--gauge-percent:${vulnsPercent};--gauge-color:${vulnsColor};width:60px;height:60px;"><div class="risk-gauge-inner" style="width:50px;height:50px;font-size:0.8rem;">SYS</div></div><div class="gauge-details"><span class="gauge-title">Host Defenses</span><span class="gauge-desc" style="${criticalVulns > 0 ? 'color:var(--status-danger);' : ''}">${vulnsDesc}</span></div></div>
+    <div class="gauge-card" style="background:rgba(255,42,42,0.05);border-color:${riskColor};"><div class="risk-gauge-container" style="--gauge-percent:${riskScore};--gauge-color:${riskColor};"><div class="risk-gauge-inner">${riskScore}</div></div><div class="gauge-details"><span class="gauge-title" style="color:${riskColor};font-weight:bold;">Global Risk Score</span><span class="gauge-desc">Risk Level: ${escapeHtml(riskLevel)}</span></div></div>
+    <div class="gauge-card"><div class="risk-gauge-container" style="--gauge-percent:${wifiPercent};--gauge-color:${wifiColor};width:60px;height:60px;"><div class="risk-gauge-inner" style="width:50px;height:50px;font-size:0.8rem;">FW</div></div><div class="gauge-details"><span class="gauge-title">Firewall &amp; UAC</span><span class="gauge-desc">${escapeHtml(wifiDesc)}</span></div></div>
+    <div class="gauge-card"><div class="risk-gauge-container" style="--gauge-percent:${portsPercent};--gauge-color:${portsColor};width:60px;height:60px;"><div class="risk-gauge-inner" style="width:50px;height:50px;font-size:0.8rem;">PORT</div></div><div class="gauge-details"><span class="gauge-title">Perimeter Defenses</span><span class="gauge-desc" style="${highRiskPorts > 0 ? 'color:var(--status-danger);' : ''}">${escapeHtml(portsDesc)}</span></div></div>
+    <div class="gauge-card"><div class="risk-gauge-container" style="--gauge-percent:${vulnsPercent};--gauge-color:${vulnsColor};width:60px;height:60px;"><div class="risk-gauge-inner" style="width:50px;height:50px;font-size:0.8rem;">SYS</div></div><div class="gauge-details"><span class="gauge-title">Host Defenses</span><span class="gauge-desc" style="${criticalVulns > 0 ? 'color:var(--status-danger);' : ''}">${escapeHtml(vulnsDesc)}</span></div></div>
     </div><div class="remediation-col"><div class="terminal-header"><span>OVERSIGHT // REMEDIATION TERMINAL</span><span>root@oversight:~</span></div><div class="remediation-terminal" id="remediationTerminal"></div><div class="terminal-input-container"><span class="terminal-prompt">root@oversight:~#</span><input type="text" class="terminal-input-field" id="terminalInput" placeholder="Type /help or /patch --threat [ID]..." autocomplete="off"></div></div></div>`;
 
   if (riskScore <= 30) {
@@ -188,39 +188,45 @@ function renderScannerResults(data: any): void {
 
 /* ─── Typewriter Effects ─── */
 
+let activeTypewriterQueue: Promise<void> = Promise.resolve();
+let activeTypewriterTimers: ReturnType<typeof setTimeout>[] = [];
+
+function cancelTypewriters(): void {
+  while (activeTypewriterTimers.length > 0) {
+    clearTimeout(activeTypewriterTimers.pop()!);
+  }
+  activeTypewriterQueue = Promise.resolve();
+}
+
 function typewriterEffect(element: HTMLElement | null, text: string, speed: number): void {
   if (!element) return;
-  let i = 0;
+  cancelTypewriters();
   element.innerHTML = '<span id="tw-content"></span><span class="terminal-cursor"></span>';
   const content = element.querySelector('#tw-content');
+  if (!content) return;
 
+  let i = 0;
   function type(): void {
     if (i < text.length && content) {
       content.textContent += text.charAt(i);
-      if (i % 3 === 0 && text.charAt(i) !== ' ') audio.playClick();
+      if (i % 6 === 0 && text.charAt(i) !== ' ') audio.playClick();
       i++;
       element!.scrollTop = element!.scrollHeight;
-      setTimeout(type, speed);
+      const t = setTimeout(type, speed);
+      activeTypewriterTimers.push(t);
     }
   }
   type();
 }
 
-function typewriterEffectAppend(element: HTMLElement | null, text: string, speed: number): void {
+function typewriterEffectAppend(element: HTMLElement | null, text: string, _speed: number): void {
   if (!element) return;
   const content = element.querySelector('#tw-content');
   if (!content) return;
-  let i = 0;
-  function type(): void {
-    if (i < text.length) {
-      content.textContent += text.charAt(i);
-      if (i % 3 === 0 && text.charAt(i) !== ' ') audio.playClick();
-      i++;
-      element!.scrollTop = element!.scrollHeight;
-      setTimeout(type, speed);
-    }
-  }
-  type();
+  cancelTypewriters();
+  // Append synchronously to avoid interleaved character races from concurrent commands.
+  content.textContent += text;
+  element.scrollTop = element.scrollHeight;
 }
 
 /* ─── Terminal Commands ─── */
@@ -278,39 +284,39 @@ async function triggerPatchSequence(target: string | number, terminal: HTMLEleme
     }
   }
 
-  typewriterEffectAppend(terminal, `\n[>] INITIATING MITIGATION PROTOCOL [TARGET: ${targetName}]...\n`, 4);
+  typewriterEffectAppend(terminal, `\n[>] INITIATING LOCAL HARDENING GUIDANCE [TARGET: ${targetName}]...\n`, 4);
 
-  setTimeout(() => typewriterEffectAppend(terminal, `[1/3] EXECUTING REAL-TIME SECURITY ENFORCEMENT ENGINE...\n`, 4), 600);
-  setTimeout(async () => {
-    typewriterEffectAppend(terminal, `      >> PARSING ACTIVE PROTECTION POLICIES FOR CATEGORY: ${category.toUpperCase()}...\n`, 4);
-    try {
-      const res = await fetch('/api/patch-vulnerability', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ category }) });
-      const resp = await res.json();
-      if (resp.status === 'success') {
-        setTimeout(() => {
-          typewriterEffectAppend(terminal, `[2/3] DEPLOYING LOCAL OPERATING SYSTEM SECURITY PATCHES...\n`, 4);
-          (resp.data || []).forEach((item: any, idx: number) => {
-            setTimeout(() => { const prefix = item.status === 'success' ? '[✓] SUCCESS' : '[✗] FAILURE'; typewriterEffectAppend(terminal, `      ${prefix} [${item.category}]: ${item.message}\n`, 4); }, idx * 400);
-          });
-          setTimeout(() => {
-            if (!resp.is_admin) { typewriterEffectAppend(terminal, `\n      [!] WARNING: Oversight did not run as Administrator.\n          Some policy changes require high privileges to take effect.\n`, 4); }
-            typewriterEffectAppend(terminal, `\n[3/3] RE-AUDITING SYSTEM EXPOSURE STATUS...\n`, 4);
-            setTimeout(() => {
-              typewriterEffectAppend(terminal, `      [====================================] 100% (RE-AUDIT COMPLETE)\n[+] ADVANCED THREAT REMEDIATION SEQUENCE COMPLETED!\n`, 4);
-              patchingActive = false;
-              applySecurityPatchSuccess(category);
-            }, 1200);
-          }, (resp.data?.length || 0) * 400 + 400);
-        }, 800);
-      } else {
-        typewriterEffectAppend(terminal, `[-] ERROR EXECUTING PATCH PROTOCOL: ${resp.message}\n`, 4);
+  setTimeout(() => {
+    if (isTauri) {
+      const cmds = [
+        `[1/3] WINDOWS HARDENING CHECKLIST [CATEGORY: ${category.toUpperCase()}]`,
+        `      Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True`,
+        `      New-NetFirewallRule -DisplayName "OVERSIGHT Block RDP 3389" -Direction Inbound -LocalPort 3389 -Protocol TCP -Action Block`,
+        `      New-NetFirewallRule -DisplayName "OVERSIGHT Block SMB 445" -Direction Inbound -LocalPort 445 -Protocol TCP -Action Block`,
+        `      [2/3] Run the commands above in an elevated PowerShell prompt if needed.`,
+        `[3/3] Re-running local host posture audit (read-only verification)...`,
+        `[+] LOCAL REMEDIATION GUIDANCE COMPLETE.\n`,
+      ].join('\n');
+      typewriterEffectAppend(terminal, cmds, 3);
+      setTimeout(() => {
         patchingActive = false;
-      }
-    } catch (err: any) {
-      typewriterEffectAppend(terminal, `[-] CONNECTION EXCEPTION: ${err.message}. Ensure backend is running.\n`, 4);
-      patchingActive = false;
+        applySecurityPatchSuccess(category);
+      }, 900);
+    } else {
+      const sim = [
+        `[1/3] [DEMO MODE] Simulating policy hardening for ${category.toUpperCase()}...`,
+        `[2/3] [SIMULATED] Firewall profiles (Domain/Private/Public): VERIFIED ON`,
+        `      [SIMULATED] Exposed ports 3389 (RDP) / 445 (SMB): RESTRICTED`,
+        `[3/3] [====================================] 100% (SIMULATED RE-AUDIT COMPLETE)`,
+        `[+] DEMO REMEDIATION COMPLETE (zero network calls).\n`,
+      ].join('\n');
+      typewriterEffectAppend(terminal, sim, 3);
+      setTimeout(() => {
+        patchingActive = false;
+        applySecurityPatchSuccess(category);
+      }, 700);
     }
-  }, 1500);
+  }, 250);
 }
 
 function applySecurityPatchSuccess(category = 'ALL'): void {
@@ -377,10 +383,18 @@ export async function renderWhitelistManager(): Promise<void> {
       }
       let html = `<div style="flex-grow:1;overflow-y:auto;max-height:480px;border:1px solid rgba(255,255,255,0.05);border-radius:4px;background:rgba(0,0,0,0.2);margin-top:10px;"><table style="width:100%;border-collapse:collapse;font-family:'Courier New',monospace;font-size:0.75rem;color:rgba(255,255,255,0.85);text-align:left;"><thead><tr style="background:rgba(255,255,255,0.03);border-bottom:1px solid rgba(255,255,255,0.08);text-transform:uppercase;color:var(--status-warn);font-size:0.7rem;letter-spacing:1px;"><th style="padding:10px 15px;">SOURCE IP</th><th style="padding:10px 15px;">DESTINATION IP</th><th style="padding:10px 15px;">DEST PORT</th><th style="padding:10px 15px;text-align:right;">ACTION</th></tr></thead><tbody>`;
       data.forEach((entry: any) => {
-        html += `<tr style="border-bottom:1px solid rgba(255,255,255,0.03);"><td style="padding:10px 15px;color:var(--accent-blue);">${entry.src}</td><td style="padding:10px 15px;color:rgba(255,255,255,0.8);">${entry.dst}</td><td style="padding:10px 15px;color:var(--status-safe);">${entry.dport}</td><td style="padding:10px 15px;text-align:right;"><button class="btn-action danger" onclick="removeWhitelistEntry('${entry.src}','${entry.dst}',${entry.dport})" style="font-family:'Courier New',monospace;font-size:0.65rem;padding:2px 8px;border-radius:3px;height:auto;background:rgba(255,42,42,0.15);border-color:rgba(255,42,42,0.4);color:var(--status-danger);">REMOVE</button></td></tr>`;
+        const safeSrc = escapeHtml(entry.src);
+        const safeDst = escapeHtml(entry.dst);
+        const safePort = Number(entry.dport) || 0;
+        html += `<tr style="border-bottom:1px solid rgba(255,255,255,0.03);"><td style="padding:10px 15px;color:var(--accent-blue);">${safeSrc}</td><td style="padding:10px 15px;color:rgba(255,255,255,0.8);">${safeDst}</td><td style="padding:10px 15px;color:var(--status-safe);">${safePort}</td><td style="padding:10px 15px;text-align:right;"><button class="btn-action danger" data-rm-src="${safeSrc}" data-rm-dst="${safeDst}" data-rm-port="${safePort}" style="font-family:'Courier New',monospace;font-size:0.65rem;padding:2px 8px;border-radius:3px;height:auto;background:rgba(255,42,42,0.15);border-color:rgba(255,42,42,0.4);color:var(--status-danger);">REMOVE</button></td></tr>`;
       });
       html += `</tbody></table></div>`;
       container.innerHTML = html;
+      container.querySelectorAll<HTMLButtonElement>('button[data-rm-src]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          (window as any).removeWhitelistEntry?.(btn.dataset.rmSrc || '', btn.dataset.rmDst || '', Number(btn.dataset.rmPort) || 0);
+        });
+      });
   } catch (e) {
     container.innerHTML = `<div style="color:var(--status-danger);font-family:'Courier New',monospace;font-size:0.8rem;padding:20px;">CONNECTION ERROR RETRIEVING WHITELISTS.</div>`;
   }

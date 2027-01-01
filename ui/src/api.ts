@@ -3,11 +3,11 @@ import { trackFlow, prependToStream } from './ui/core';
 import { showAnomalyToast, showSystemToast, addToNotificationHistory, clearDashboardUi } from './ui/notifications';
 import { renderStreamList, updatePanelDots } from './ui/render';
 import { addGlobeArc, syncGlobeTheme, updateGlobeData } from './globe';
-import { pushTableRow, type TableDriver } from './ui/table';
+import { pushTableRow, getFilteredRows, type TableDriver } from './ui/table';
 import { audio } from './audio';
 import { heartbeatViz } from './heartbeat';
 import { confidenceViz } from './confidence';
-import { formatTimestampToTimeStr, nowTimeStr } from './utils';
+import { formatTimestampToTimeStr, nowTimeStr, isValidIpOrCidr, ipMatchesAllowlistEntry, escapeHtml } from './utils';
 
 export const isTauri =
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -111,9 +111,17 @@ export async function addAllowlistEntry(kind: 'process' | 'ip', value: string): 
   const norm = value.trim();
   if (!norm) return;
   if (kind === 'process') {
+    if (norm.length > 64) {
+      showSystemToast('ALLOWLIST VALIDATION', 'Process name must be 64 characters or fewer.', true);
+      return;
+    }
     const lc = norm.toLowerCase();
     if (!localAllowlist.processes.includes(lc)) localAllowlist.processes.push(lc);
   } else {
+    if (!isValidIpOrCidr(norm)) {
+      showSystemToast('ALLOWLIST VALIDATION', `Invalid IP/CIDR entry: ${norm.slice(0, 48)}`, true);
+      return;
+    }
     if (!localAllowlist.ip_entries.includes(norm)) localAllowlist.ip_entries.push(norm);
   }
   saveLocalAllowlist();
@@ -130,18 +138,28 @@ export async function addAllowlistEntry(kind: 'process' | 'ip', value: string): 
   showSystemToast('ALLOWLIST UPDATED', `Added ${kind}: ${norm}`, false);
 }
 
-export function removeAllowlistEntry(kind: 'process' | 'ip', value: string): void {
+export async function removeAllowlistEntry(kind: 'process' | 'ip', value: string): Promise<void> {
+  const norm = value.trim();
   if (kind === 'process') {
-    localAllowlist.processes = localAllowlist.processes.filter((p) => p !== value.toLowerCase());
+    localAllowlist.processes = localAllowlist.processes.filter((p) => p !== norm.toLowerCase());
   } else {
-    localAllowlist.ip_entries = localAllowlist.ip_entries.filter((ip) => ip !== value);
+    localAllowlist.ip_entries = localAllowlist.ip_entries.filter((ip) => ip !== norm);
   }
   saveLocalAllowlist();
+
+  if (isTauri) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('remove_allowlist_entry', { kind, value: norm });
+    } catch (e) {
+      showSystemToast('ALLOWLIST ERROR', String(e), true);
+    }
+  }
 }
 
 function isFlowAllowlisted(proc: string, dst: string): boolean {
   if (localAllowlist.processes.includes(proc.toLowerCase())) return true;
-  return localAllowlist.ip_entries.some((entry) => entry === dst || (entry.includes('/') && dst.startsWith(entry.split('/')[0].slice(0, 8))));
+  return localAllowlist.ip_entries.some((entry) => ipMatchesAllowlistEntry(dst, entry));
 }
 
 function mapFlow(f: TelemetryFlow) {
@@ -490,12 +508,26 @@ export async function updateBackgroundStats(): Promise<void> {
   }
 }
 
+let wasmFlowTimeoutSeconds = 5;
+
+export function getWasmFlowTimeoutSeconds(): number {
+  return wasmFlowTimeoutSeconds;
+}
+
 export async function updateFlowTimeout(seconds: number): Promise<void> {
-  if (!isTauri) return;
-  try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('set_flow_timeout', { seconds });
-  } catch { /* ignore */ }
+  const clamped = Math.max(2, Math.min(30, Math.round(Number(seconds) || 5)));
+  if (isTauri) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('set_flow_timeout', { seconds: clamped });
+    } catch { /* ignore */ }
+    return;
+  }
+  wasmFlowTimeoutSeconds = clamped;
+  const cutoffMs = Date.now() - clamped * 1000;
+  state.recentFlows = state.recentFlows.filter((f: any) => !f.lastSeen || f.lastSeen >= cutoffMs);
+  (window as any).__OVERSIGHT_WASM_TIMEOUT_S__ = clamped;
+  showSystemToast('FLOW TIMEOUT UPDATED', `Demo flow retention set to ${clamped}s.`, false);
 }
 
 export async function setSensitivityPreset(preset: 'aggressive' | 'balanced' | 'conservative'): Promise<void> {
@@ -708,9 +740,92 @@ export async function fetchHostAudit(): Promise<any> {
 export async function exportSecurityDossier(): Promise<void> {
   try {
     const audit = await fetchHostAudit();
-    const label = audit.mode ? `[${audit.mode}] ` : '';
-    const msg = `${label}Posture ${audit.score}/100 | FW D/P/Pub: ${audit.fw_domain}/${audit.fw_private}/${audit.fw_public} | UAC: ${audit.uac_enabled} | Sockets: ${audit.total_sockets}`;
-    showSystemToast('HOST POSTURE SNAPSHOT', msg, false);
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const filename = `OVERSIGHT-dossier-${stamp}.html`;
+
+    const al = getAllowlistEntries();
+    const anomalies = getFilteredRows().filter((r) => r.is_anomaly).slice(0, 20);
+    const anomalyRowsHtml = anomalies.length === 0
+      ? `<tr><td colspan="5" style="color:#64748b;text-align:center;padding:16px;">No active anomalies recorded in current session.</td></tr>`
+      : anomalies.map((a) => {
+          const drv = (a.top_drivers || []).slice(0, 3)
+            .map((d) => `${escapeHtml(d.label)} ${Math.round(d.pct)}% (${escapeHtml(d.direction)})`)
+            .join(', ') || 'Nominal / Stage 1';
+          return `<tr>
+            <td>${escapeHtml(a.process_name)}</td>
+            <td>${escapeHtml(a.dst)}:${Number(a.dport) || 0}</td>
+            <td>${escapeHtml(a.stage)}</td>
+            <td>${Number(a.mse || 0).toFixed(4)}</td>
+            <td>${drv}</td>
+          </tr>`;
+        }).join('');
+
+    const allowItems = [
+      ...al.processes.map((p) => `<li>proc:${escapeHtml(p)}</li>`),
+      ...al.ip_entries.map((ip) => `<li>ip:${escapeHtml(ip)}</li>`),
+    ].join('') || '<li style="color:#64748b;">No deterministic allowlist entries configured.</li>';
+
+    const modeLabel = escapeHtml(audit.mode || (isTauri ? 'DESKTOP LIVE' : 'WASM DEMO'));
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>OVERSIGHT v2 Security Dossier (${escapeHtml(stamp)})</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 32px; line-height: 1.5; }
+  .sheet { max-width: 960px; margin: 0 auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 28px 32px; }
+  h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: 0.02em; }
+  .meta { color: #475569; font-size: 13px; margin-bottom: 24px; border-bottom: 1px solid #e2e8f0; padding-bottom: 14px; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: #0f766e; margin: 22px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; background: #f8fafc; }
+  .card .k { font-size: 11px; color: #64748b; text-transform: uppercase; }
+  .card .v { font-size: 18px; font-weight: 700; margin-top: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { border-bottom: 1px solid #e2e8f0; text-align: left; padding: 8px 10px; vertical-align: top; }
+  th { background: #f1f5f9; color: #334155; font-size: 11px; text-transform: uppercase; }
+  ul { margin: 0; padding-left: 18px; font-size: 12px; }
+  .foot { margin-top: 24px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+  @media print { body { background: #fff; padding: 0; } .sheet { border: none; border-radius: 0; } }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <h1>OVERSIGHT v2 Security Dossier</h1>
+    <div class="meta">Generated: ${escapeHtml(now.toISOString())} | Mode: ${modeLabel} | FireHOL Snapshot: 2026-12 (offline embedded baseline)</div>
+    <h2>Host Security Posture</h2>
+    <div class="grid">
+      <div class="card"><div class="k">Posture Score</div><div class="v">${Number(audit.score) || 0}/100</div></div>
+      <div class="card"><div class="k">Firewall (D/P/Pub)</div><div class="v">${audit.fw_domain ? 'ON' : 'OFF'}/${audit.fw_private ? 'ON' : 'OFF'}/${audit.fw_public ? 'ON' : 'OFF'}</div></div>
+      <div class="card"><div class="k">UAC Status</div><div class="v">${audit.uac_enabled ? 'ENABLED' : 'OFF'}</div></div>
+      <div class="card"><div class="k">Active Sockets</div><div class="v">${Number(audit.total_sockets) || 0}</div></div>
+    </div>
+    <h2>Top Recent Anomalies &amp; Per-Feature MSE Drivers</h2>
+    <table>
+      <thead><tr><th>Process</th><th>Destination</th><th>Stage</th><th>MSE</th><th>Top Drivers</th></tr></thead>
+      <tbody>${anomalyRowsHtml}</tbody>
+    </table>
+    <h2>Deterministic Allowlist</h2>
+    <ul>${allowItems}</ul>
+    <div class="foot">Self-contained offline report generated locally by OVERSIGHT v2. Zero external network requests. Analyzes flow statistics only (no TLS payload or DNS query inspection).</div>
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    (window as any).__LAST_DOSSIER_EXPORT__ = { filename, bytes: html.length, anomalies: anomalies.length };
+    showSystemToast('DOSSIER EXPORTED', `Downloaded ${filename} (${Math.round(html.length / 1024)} KB).`, false);
   } catch (e) {
     showSystemToast('EXPORT FAILED', String(e), true);
   }

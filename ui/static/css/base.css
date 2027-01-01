@@ -205,7 +205,7 @@ body.audit-mode {
     flex-shrink: 0;
 }
 
-/* Sprint 4D Readability & Hit-Target Floor */
+/* Sprint 4D/4E Readability & Hit-Target Floor */
 .bottom-stats-bar .bar-label,
 .bottom-stats-bar .bar-value,
 .stream-settings .stat-label,
@@ -213,7 +213,14 @@ body.audit-mode {
 .conn-sub,
 .conn-drivers,
 .tactical-matrix-table th,
-.tactical-matrix-table td {
+.tactical-matrix-table td,
+span.clock-label,
+span.local-tag,
+.locate-arc-badge,
+button.filter-btn,
+span.radar-empty-subtitle,
+button.mode-pill,
+span.notif-badge {
     font-size: max(10.5px, 0.66rem) !important;
 }
 
@@ -518,6 +525,8 @@ body.audit-mode {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    max-width: 260px;
+    overflow: hidden;
     padding: 2px 8px;
     border-radius: 4px;
     font-size: 0.66rem;
@@ -525,6 +534,12 @@ body.audit-mode {
     background: rgba(0, 230, 118, 0.1);
     border: 1px solid rgba(0, 230, 118, 0.4);
     color: #86efac;
+}
+
+.al-chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .al-chip button {
