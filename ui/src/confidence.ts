@@ -109,14 +109,20 @@ export class ConfidenceCurve {
     const sorted = this.samples.map((s) => s.loss).sort((a, b) => a - b);
     const med = this.quantile(sorted, 0.5);
     const p95 = this.quantile(sorted, 0.95);
-    const p99 = this.quantile(sorted, 0.99);
-    const xMax = Math.max(thresh * 2.5, p99 * 1.1, 0.05);
+    const xMax = Math.min(Math.max(thresh * 4.5, p95 * 1.15), thresh * 10);
+    const outliers = sorted.filter((v) => v > xMax).length;
 
     // Live stats line
     ctx.fillStyle = 'rgba(168, 179, 194, 0.9)';
     ctx.font = '10px "Courier New", monospace';
     ctx.textAlign = 'left';
     ctx.fillText(`n=${n} | med ${med.toFixed(3)} | p95 ${p95.toFixed(3)}`, padL, 12);
+    if (outliers > 0) {
+      ctx.fillStyle = '#f87171';
+      ctx.textAlign = 'right';
+      ctx.fillText(`+${outliers} outliers`, padL + plotW, 12);
+      ctx.textAlign = 'left';
+    }
 
     // Sharp adaptive Gaussian KDE so small sample counts show distinct normal/anomaly peaks
     const bins = 64;

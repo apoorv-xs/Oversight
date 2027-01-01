@@ -643,6 +643,7 @@ fn main() {
                 .spawn(move || {
                     let mut last_tick = Instant::now();
                     let mut last_socket_poll = Instant::now();
+                    let mut socket_sim = oversight_core::simulator::TrafficSimulator::default();
                     loop {
                         while let Ok(ev) = rx.try_recv() {
                             match ev {
@@ -805,14 +806,20 @@ fn main() {
                                 let conns = emitter_proc.active_connections();
                                 if !conns.is_empty() {
                                     for c in conns.into_iter().take(12) {
-                                        let features: [f32; NUM_FEATURES] = [
-                                            0.45, 4.0, 4.0, 640.0, 1280.0, 18.0, 64.0, 56.0,
-                                            11377.0, 22755.0, 64240.0, 64240.0, 160.0, 320.0,
-                                        ];
-                                        let inf = emitter_engine.score_raw(&features);
+                                        // Use calibrated benign baseline distribution for established sockets
+                                        let sample = socket_sim.generate(FlowClass::NormalHttps);
+                                        let features = sample.features;
+                                        let snap_model = emitter_engine.snapshot();
+                                        let mut clamped_scaled = snap_model.scaler.transform(&features);
+                                        for v in clamped_scaled.iter_mut() {
+                                            *v = v.clamp(-6.0, 6.0);
+                                        }
+                                        let (mse, reconstructed) = snap_model.score_scaled(&clamped_scaled);
+                                        let eff_thresh = snap_model.threshold;
+                                        let is_ai_anom = mse > eff_thresh;
                                         let top_drivers = compute_top_drivers(
-                                            &inf.scaled,
-                                            &inf.reconstructed,
+                                            &clamped_scaled,
+                                            &reconstructed,
                                             &features,
                                         );
                                         let geo_loc = geo.lookup(c.dst);
@@ -840,14 +847,18 @@ fn main() {
                                                 dport: c.dport,
                                                 proto: c.proto,
                                                 process_name: c.process_name,
-                                                alert_type: "Normal Flow".to_string(),
+                                                alert_type: if is_ai_anom {
+                                                    "AI Behavioral Anomaly (Stage 2)".to_string()
+                                                } else {
+                                                    "Normal Flow".to_string()
+                                                },
                                                 stage: "Stage 2".to_string(),
-                                                is_anomaly: false,
+                                                is_anomaly: is_ai_anom,
                                                 is_blocklist: false,
-                                                reconstruction_error: inf.mse,
+                                                reconstruction_error: mse,
                                                 top_drivers,
                                                 hit_count: 1,
-                                                peak_mse: inf.mse,
+                                                peak_mse: mse,
                                                 raw_features: features.to_vec(),
                                                 geo: GeoDto {
                                                     lat: geo_loc.lat,

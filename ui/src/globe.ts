@@ -398,6 +398,7 @@ export function updateGlobeData(): void {
     state.globeWorld!.arcsData(consolidatedArcs);
 
     const uniqueLabels = new Map<string, { lat: number; lng: number; text: string; isAnomaly: boolean; flowCount: number }>();
+    const seenTexts = new Set<string>(['home_node']);
     const homeKey = `${state.userLat.toFixed(1)}-${state.userLng.toFixed(1)}`;
     renderArcs.forEach((a: any) => {
       const isOutbound = Math.abs(a.startLat - state.userLat) < 0.01 && Math.abs(a.startLng - state.userLng) < 0.01;
@@ -407,9 +408,11 @@ export function updateGlobeData(): void {
       // Skip separate "Local Host" text label within ~3 degrees of HOME_NODE (keep pulsing ring)
       if (labelId === homeKey) return;
       const txt = a.srcCity || 'Remote Node';
+      const txtKey = txt.toLowerCase();
       const nearHome = Math.abs(remoteLat - state.userLat) < 3.0 && Math.abs(remoteLng - state.userLng) < 3.0;
-      if (txt.toLowerCase() === 'local host' && nearHome) return;
-      if (!uniqueLabels.has(labelId)) {
+      if (txtKey === 'local host' && nearHome) return;
+      if (!uniqueLabels.has(labelId) && !seenTexts.has(txtKey)) {
+        seenTexts.add(txtKey);
         uniqueLabels.set(labelId, {
           lat: remoteLat,
           lng: remoteLng,
@@ -418,9 +421,11 @@ export function updateGlobeData(): void {
           flowCount: 1,
         });
       } else {
-        const lbl = uniqueLabels.get(labelId)!;
-        lbl.flowCount++;
-        if (a.isAnomaly) lbl.isAnomaly = true;
+        const existing = uniqueLabels.get(labelId) || Array.from(uniqueLabels.values()).find(l => l.text.toLowerCase() === txtKey);
+        if (existing) {
+          existing.flowCount++;
+          if (a.isAnomaly) existing.isAnomaly = true;
+        }
       }
     });
 
@@ -578,6 +583,21 @@ export function initGlobeViz(): void {
       .labelColor((d: any) => d.text === 'HOME_NODE' ? '#5ec7c0' : (d.isAnomaly ? '#ef4444' : '#e2e8f0'))
       .labelResolution(4)
       .labelAltitude(0.025)
+      .onLabelClick((lbl: any) => {
+        if (lbl?.text === 'HOME_NODE') {
+          const cur = `${state.userLat.toFixed(2)}, ${state.userLng.toFixed(2)}`;
+          const raw = window.prompt('Pin local HOME_NODE coordinates (lat, lng):', cur);
+          if (!raw) return;
+          const parts = raw.split(',').map((s) => parseFloat(s.trim()));
+          if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && Math.abs(parts[0]) <= 90 && Math.abs(parts[1]) <= 180) {
+            state.userLat = parts[0];
+            state.userLng = parts[1];
+            try { localStorage.setItem('oversight_home_coords', JSON.stringify({ lat: parts[0], lng: parts[1] })); } catch { /* ignore */ }
+            state.globeWorld?.pointOfView({ lat: state.userLat, lng: state.userLng, altitude: 1.9 }, 800);
+            updateGlobeData();
+          }
+        }
+      })
       .ringColor((d: any) => d.isAnomaly ? '#ef4444' : '#5ec7c0')
       .ringMaxRadius((d: any) => d.isAnomaly ? 10 : 3.5)
       .ringPropagationSpeed((d: any) => d.isAnomaly ? 6 : 1.8)

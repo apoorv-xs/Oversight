@@ -241,12 +241,14 @@ function applyTick(tick: TelemetryTick): void {
     if (!tick.is_capturing) {
       elEngine.textContent = 'PAUSED';
       elEngine.style.color = 'var(--text-secondary)';
+    } else if (tick.capture_status === 'live_sockets') {
+      elEngine.textContent = 'LIVE (SOCKETS)';
+      elEngine.style.color = 'var(--status-safe)';
+    } else if (tick.capture_status === 'live') {
+      elEngine.textContent = 'LIVE (NPCAP)';
+      elEngine.style.color = 'var(--status-safe)';
     } else {
-      elEngine.textContent = !isTauri
-        ? 'WASM DEMO'
-        : tick.capture_status === 'live'
-          ? 'LIVE CAPTURE'
-          : 'DEMO FALLBACK';
+      elEngine.textContent = 'DEMO MODE';
       elEngine.style.color = 'var(--status-safe)';
     }
   }

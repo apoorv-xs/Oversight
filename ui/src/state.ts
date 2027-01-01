@@ -39,6 +39,20 @@ export interface AppState {
 }
 
 function resolveOfflineHomeCoords(): { lat: number; lng: number } {
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('oversight_home_coords') : null;
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (
+        typeof parsed?.lat === 'number' &&
+        typeof parsed?.lng === 'number' &&
+        Math.abs(parsed.lat) <= 90 &&
+        Math.abs(parsed.lng) <= 180
+      ) {
+        return { lat: parsed.lat, lng: parsed.lng };
+      }
+    }
+  } catch { /* ignore */ }
   const tzMap: Record<string, { lat: number; lng: number }> = {
     'Asia/Kolkata': { lat: 12.97, lng: 77.59 },
     'Asia/Calcutta': { lat: 12.97, lng: 77.59 },
