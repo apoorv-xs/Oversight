@@ -36,7 +36,7 @@ export function toggleSoundState(): void {
 /* ─── Run Scan ─── */
 
 export async function runFullSecurityScan(): Promise<void> {
-  const body = document.getElementById('scannerBody');
+  const body = document.getElementById('scannerAuditView') || document.getElementById('scannerBody');
   const dot = document.getElementById('scannerStatusDot');
   const btn = document.getElementById('btnRunScan') as HTMLButtonElement | null;
   if (!body) return;
@@ -116,7 +116,7 @@ export async function runFullSecurityScan(): Promise<void> {
 /* ─── Render Results ─── */
 
 function renderScannerResults(data: any): void {
-  const body = document.getElementById('scannerBody');
+  const body = document.getElementById('scannerAuditView') || document.getElementById('scannerBody');
   if (!body) return;
 
   const risk = data.risk || {};
@@ -144,11 +144,11 @@ function renderScannerResults(data: any): void {
   const vulnsPercent = criticalVulns > 0 ? Math.max(0, 100 - (criticalVulns * 25)) : 100;
 
   body.innerHTML = `<div class="tactical-scanner-grid"><div class="audit-gauges-col">
-    <div class="gauge-card" style="background:rgba(255,42,42,0.05);border-color:${riskColor};"><div class="risk-gauge-container" style="--gauge-percent:${riskScore};--gauge-color:${riskColor};"><div class="risk-gauge-inner">${riskScore}</div></div><div class="gauge-details"><span class="gauge-title" style="color:${riskColor};font-weight:bold;">Global Risk Score</span><span class="gauge-desc">Risk Level: ${escapeHtml(riskLevel)}</span></div></div>
+    <div class="gauge-card" style="background:rgba(255,42,42,0.05);border-color:${riskColor};"><div class="risk-gauge-container" style="--gauge-percent:${riskScore};--gauge-color:${riskColor};"><div class="risk-gauge-inner">${riskScore}</div></div><div class="gauge-details"><span class="gauge-title" style="color:${riskColor};font-weight:bold;">Security Score</span><span class="gauge-desc">Risk Level: ${escapeHtml(riskLevel)}</span></div></div>
     <div class="gauge-card"><div class="risk-gauge-container" style="--gauge-percent:${wifiPercent};--gauge-color:${wifiColor};width:60px;height:60px;"><div class="risk-gauge-inner" style="width:50px;height:50px;font-size:0.8rem;">FW</div></div><div class="gauge-details"><span class="gauge-title">Firewall &amp; UAC</span><span class="gauge-desc">${escapeHtml(wifiDesc)}</span></div></div>
     <div class="gauge-card"><div class="risk-gauge-container" style="--gauge-percent:${portsPercent};--gauge-color:${portsColor};width:60px;height:60px;"><div class="risk-gauge-inner" style="width:50px;height:50px;font-size:0.8rem;">PORT</div></div><div class="gauge-details"><span class="gauge-title">Perimeter Defenses</span><span class="gauge-desc" style="${highRiskPorts > 0 ? 'color:var(--status-danger);' : ''}">${escapeHtml(portsDesc)}</span></div></div>
     <div class="gauge-card"><div class="risk-gauge-container" style="--gauge-percent:${vulnsPercent};--gauge-color:${vulnsColor};width:60px;height:60px;"><div class="risk-gauge-inner" style="width:50px;height:50px;font-size:0.8rem;">SYS</div></div><div class="gauge-details"><span class="gauge-title">Host Defenses</span><span class="gauge-desc" style="${criticalVulns > 0 ? 'color:var(--status-danger);' : ''}">${escapeHtml(vulnsDesc)}</span></div></div>
-    </div><div class="remediation-col"><div class="terminal-header"><span>OVERSIGHT // REMEDIATION TERMINAL</span><span>root@oversight:~</span></div><div class="remediation-terminal" id="remediationTerminal"></div><div class="terminal-input-container"><span class="terminal-prompt">root@oversight:~#</span><input type="text" class="terminal-input-field" id="terminalInput" placeholder="Type /help or /patch --threat [ID]..." autocomplete="off"></div></div></div>`;
+    </div><div class="remediation-col"><div class="terminal-header"><span>HARDENING GUIDE (READ-ONLY)</span><span>local-policy</span></div><div class="remediation-terminal" id="remediationTerminal"></div><div class="terminal-input-container"><span class="terminal-prompt">&gt;</span><input type="text" class="terminal-input-field" id="terminalInput" placeholder="Type /help or /patch --threat [ID]..." autocomplete="off"></div></div></div>`;
 
   if (riskScore <= 30) {
     document.documentElement.style.setProperty('--accent-blue', '#ff2a2a');
@@ -319,32 +319,14 @@ async function triggerPatchSequence(target: string | number, terminal: HTMLEleme
   }, 250);
 }
 
-function applySecurityPatchSuccess(category = 'ALL'): void {
+function applySecurityPatchSuccess(_category = 'ALL'): void {
   audio.playPing();
-
-  const riskDial = document.querySelector('.risk-gauge-container') as HTMLElement | null;
-  if (riskDial) { riskDial.style.setProperty('--gauge-percent', '95'); riskDial.style.setProperty('--gauge-color', 'var(--status-safe)'); }
-
-  if (category === 'ALL' || category === 'Ports') {
-    const portContainer = document.querySelectorAll('.risk-gauge-container')[2] as HTMLElement | null;
-    if (portContainer) { portContainer.style.setProperty('--gauge-percent', '100'); portContainer.style.setProperty('--gauge-color', 'var(--status-safe)'); }
-    const portDesc = document.querySelectorAll('.gauge-desc')[1] as HTMLElement | null;
-    if (portDesc) { portDesc.innerText = '0 Ports Exposed (Secured)'; portDesc.style.color = 'var(--status-safe)'; }
-  }
-
-  if (category === 'ALL' || category === 'Firewall' || category === 'User Account Control' || category === 'Remote Services') {
-    const sysContainer = document.querySelectorAll('.risk-gauge-container')[3] as HTMLElement | null;
-    if (sysContainer) { sysContainer.style.setProperty('--gauge-percent', '100'); sysContainer.style.setProperty('--gauge-color', 'var(--status-safe)'); }
-    const sysDesc = document.querySelectorAll('.gauge-desc')[2] as HTMLElement | null;
-    if (sysDesc) { sysDesc.innerText = '0 High Vulnerabilities (Audited)'; sysDesc.style.color = 'var(--status-safe)'; }
-  }
-
-  document.documentElement.style.setProperty('--accent-blue', '#ffffff');
-  document.documentElement.style.setProperty('--ai-accent', '#ffffff');
-
-  showAnomalyToast({ time: nowTimeStr(), src: 'OVERSIGHT_CORE', dst: 'LOCAL_KERNEL', dport: '0', alert_type: 'Remediation Applied', isSafe: true, reconstruction_error: 0.001 });
-
-  setTimeout(() => runFullSecurityScan(), 4000);
+  // Read-only guide: do NOT fake gauges jumping to 95% or "0 Ports Exposed (Secured)"
+  showSystemToast(
+    'HARDENING GUIDE COMPLETE',
+    'Review the PowerShell commands shown above and run manually in an elevated shell if needed.',
+    false
+  );
 }
 
 /* ─── Scanner Tabs ─── */
@@ -415,58 +397,3 @@ export async function removeWhitelistEntry(src: string, dst: string, dport: numb
   }
 }
 (window as any).removeWhitelistEntry = removeWhitelistEntry;
-
-/* ─── Dossier Export ─── */
-
-export async function exportSecurityDossier(): Promise<void> {
-  audio.playPing();
-
-  let whitelist: any[] = [];
-  try {
-    whitelist = await fetchWhitelistEntries();
-  } catch { /* ignore */ }
-
-  const riskVal = (document.getElementById('riskVal') as HTMLElement)?.innerText || 'N/A';
-  const riskSubtitle = (document.getElementById('riskSubtitle') as HTMLElement)?.innerText || 'N/A';
-  const captureState = state.isCapturing ? 'ACTIVE' : 'STANDBY';
-  const anomalyCount = state.streamEvents ? state.streamEvents.filter(e => e.isAnomaly && !e.isSafe).length : 0;
-  const whitelistedCount = whitelist.length;
-  const totalEvents = state.streamEvents ? state.streamEvents.length : 0;
-
-  let eventRows = '';
-  if (state.streamEvents && state.streamEvents.length > 0) {
-    state.streamEvents.forEach((e: any) => {
-      const badgeClass = e.isAnomaly ? (e.isSafe ? 'badge safe' : 'badge anomaly') : 'badge safe';
-      const label = e.isAnomaly ? (e.isSafe ? 'RESOLVED SAFE' : (e.alert_type || e.anomaly_type || 'ANOMALY')) : 'SECURE FLOW';
-      eventRows += `<tr><td style="color:#ffb300;">${e.time}</td><td style="color:var(--accent-blue);">${e.src}</td><td>${e.dst}</td><td style="color:var(--accent-blue);font-weight:bold;">${e.dport}</td><td><span class="${badgeClass}">${label}</span></td><td style="color:rgba(255,255,255,0.7);font-family:monospace;">${e.reconstruction_error !== undefined ? Number(e.reconstruction_error).toFixed(5) : '0.00000'}</td></tr>`;
-    });
-  } else {
-    eventRows = `<tr><td colspan="6" style="text-align:center;color:rgba(255,255,255,0.3);padding:30px;">NO INTERCEPTED TRAFFIC LOGS RECORDED IN THIS SESSION</td></tr>`;
-  }
-
-  let whitelistRows = '';
-  if (whitelist.length > 0) {
-    whitelist.forEach((w: any) => { whitelistRows += `<tr><td style="color:var(--accent-blue);">${w.src}</td><td>${w.dst}</td><td style="color:#ffb300;font-weight:bold;">${w.dport}</td><td style="color:var(--accent-blue);">MANUAL BYPASS RULE</td></tr>`; });
-  } else {
-    whitelistRows = `<tr><td colspan="4" style="text-align:center;color:rgba(255,255,255,0.3);padding:30px;">NO SYSTEM BYPASS / WHITELIST RULES ESTABLISHED</td></tr>`;
-  }
-
-  const riskNum = parseInt(riskVal) || 0;
-  const fullHtml = buildDossierHtml(riskNum, riskSubtitle, captureState, anomalyCount, whitelistedCount, totalEvents, eventRows, whitelistRows);
-  const blob = new Blob([fullHtml], { type: 'text/html' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `oversight-security-dossier-${new Date().toISOString().replace(/[:.]/g, '-')}.html`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-
-  showAnomalyToast({ time: nowTimeStr(), src: 'DOSSIER_ENG', dst: 'LOCAL_STORAGE', dport: '0', alert_type: 'Dossier Compiled', isSafe: true, reconstruction_error: 0.0 });
-}
-(window as any).exportSecurityDossier = exportSecurityDossier;
-
-function buildDossierHtml(riskVal: number, riskSubtitle: string, captureState: string, anomalyCount: number, whitelistedCount: number, totalEvents: number, eventRows: string, whitelistRows: string): string {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>OVERSIGHT // SYSTEM SECURITY DOSSIER</title><style>:root{--bg-color:#08090b;--panel-bg:rgba(14,15,19,0.9);--border-color:rgba(255,179,0,0.25);--gold:#ffb300;--cyan:#ffffff;--danger:#ff2a2a;--text-color:rgba(255,255,255,0.95);--text-muted:rgba(255,255,255,0.5)}body{background-color:var(--bg-color);color:var(--text-color);font-family:'Courier New',Courier,monospace;margin:0;padding:40px 20px;display:flex;justify-content:center}.container{width:960px;max-width:100%;background:var(--panel-bg);border:1px solid var(--border-color);box-shadow:0 0 35px rgba(255,179,0,0.15);padding:40px;border-radius:8px}.header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--border-color);padding-bottom:20px;margin-bottom:30px}.header h1{margin:0;font-size:1.8rem;letter-spacing:4px;color:var(--gold);text-shadow:0 0 10px rgba(255,179,0,0.3)}.meta-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-bottom:35px}.meta-card{background:rgba(0,0,0,0.35);border:1px solid rgba(255,255,255,0.05);padding:18px 15px;border-radius:4px;text-align:center}.meta-value{font-size:1.4rem;font-weight:bold;color:var(--gold)}.meta-card.risk .meta-value{color:${riskVal > 60 ? 'var(--danger)' : (riskVal > 30 ? 'var(--gold)' : 'var(--cyan)')}}table{width:100%;border-collapse:collapse;font-size:0.75rem;margin-top:15px}th{background:rgba(255,179,0,0.04);color:var(--gold);padding:12px 15px;border-bottom:1px solid var(--border-color)}td{padding:12px 15px;border-bottom:1px solid rgba(255,255,255,0.03)}.badge{display:inline-block;padding:3px 8px;border-radius:3px;font-size:0.65rem;font-weight:bold}.badge.anomaly{background:rgba(255,42,42,0.12);border:1px solid var(--danger);color:var(--danger)}.badge.safe{background:rgba(255,255,255,0.08);border:1px solid var(--cyan);color:var(--cyan)}.footer{text-align:center;padding:... [truncated]</body></html>`;
-}

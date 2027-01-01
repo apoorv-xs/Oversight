@@ -52,10 +52,10 @@ import '../static/css/notifications.css';
   await setSensitivityPreset(preset);
 };
 
-// Baseline Purge
+// Baseline Purge (honest copy: no legacy learned_baseline.csv)
 (window as any).confirmPurgeBaseline = async function () {
   const confirmed = window.confirm(
-    "POISONING DEFENSE PURGE:\n\nAre you sure you want to purge the learned baseline dataset?\nThis will clear learned_baseline.csv and reset adaptive baseline buffers to protect against contaminated or poisoned traffic models."
+    "RESET MODEL BASELINE:\n\nAre you sure you want to restore the embedded factory autoencoder weights (model_weights.json) and clear session whitelist overrides?"
   );
   if (confirmed) {
     await resetBaselineDataset();
@@ -217,8 +217,18 @@ function setupInteractions(): void {
     });
   }
 
-  // Global click listener
+  // Global click-outside handler for dropdowns/popovers and selection clearing
   document.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    const simDd = document.getElementById('simulateDropdown');
+    if (simDd?.classList.contains('open') && !target.closest('.simulate-menu-wrap')) {
+      simDd.classList.remove('open');
+    }
+    const demoPop = document.getElementById('demoInfoPopover');
+    if (demoPop?.classList.contains('open') && !target.closest('#demoInfoPopover') && !target.closest('#wasmDemoBadge')) {
+      demoPop.classList.remove('open');
+    }
+
     if (!state.selectedFlowId && !state.lockedOnIp) return;
     if (state.justSelected) { state.justSelected = false; return; }
 
@@ -275,10 +285,21 @@ function setupKeyboardShortcuts(): void {
     else if (key === 'd' || key === 'D') { import('./ui/scanner').then(m => m.toggleScannerModal()); }
     else if (key === 'h' || key === 'H' || key === '?') { (window as any).toggleKeyboardShortcutsModal(); }
     else if (key === 'Escape') {
-      const scannerOverlay = document.getElementById('scannerOverlay');
-      if (scannerOverlay?.classList.contains('active')) import('./ui/scanner').then(m => m.toggleScannerModal());
+      // Ordered Escape stack: close topmost open dropdown/popover/modal/drawer first.
+      const simDd = document.getElementById('simulateDropdown');
+      if (simDd?.classList.contains('open')) { simDd.classList.remove('open'); return; }
+      const demoPop = document.getElementById('demoInfoPopover');
+      if (demoPop?.classList.contains('open')) { demoPop.classList.remove('open'); return; }
+      const explainOverlay = document.getElementById('explainabilityOverlay');
+      if (explainOverlay?.classList.contains('active')) { closeExplainabilityModal(); return; }
       const shortcutsOverlay = document.getElementById('keyboardShortcutsOverlay');
-      if (shortcutsOverlay?.classList.contains('active')) (window as any).toggleKeyboardShortcutsModal();
+      if (shortcutsOverlay?.classList.contains('active')) { (window as any).toggleKeyboardShortcutsModal(); return; }
+      const notifOverlay = document.getElementById('notifOverlay');
+      if (notifOverlay?.classList.contains('active')) { toggleNotificationOverlay(); return; }
+      const scannerOverlay = document.getElementById('scannerOverlay');
+      if (scannerOverlay?.classList.contains('active')) { toggleScannerModal(); return; }
+      const connDrawerEl = document.getElementById('connectionsDrawer');
+      if (connDrawerEl?.classList.contains('open')) { toggleConnectionsDrawer(false); return; }
     }
   });
 }

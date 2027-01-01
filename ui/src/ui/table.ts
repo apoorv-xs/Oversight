@@ -1,7 +1,7 @@
 /* Searchable Connections & Alerts Table + Model/Firewall Safety Drawer */
 
 import { state } from '../state';
-import { isValidIpOrCidr } from '../utils';
+import { isValidIpOrCidr, isProtectedLocalIp } from '../utils';
 import { showSystemToast } from './notifications';
 import {
   isTauri,
@@ -69,7 +69,16 @@ export function pushTableRow(row: TableRow): void {
       rows.length = MAX_TABLE_ROWS;
     }
   }
-  if (drawerOpen) renderTableView();
+  const countEl = document.getElementById('connectionsRowCount');
+  if (countEl && !drawerOpen) {
+    countEl.textContent = `${rows.length} / ${rows.length} rows`;
+  }
+  if (drawerOpen) {
+    const tbody = document.getElementById('connectionsTableBody');
+    const interacting = tbody ? tbody.matches(':hover') || tbody.contains(document.activeElement) : false;
+    if (!interacting) renderTableView();
+    else if (countEl) countEl.textContent = `${getFilteredRows().length} / ${rows.length} rows`;
+  }
 }
 
 export function getFilteredRows(): TableRow[] {
@@ -193,7 +202,14 @@ export function renderTableView(): void {
     const btnNormal = document.createElement('button');
     btnNormal.className = 'tbl-btn ok';
     btnNormal.textContent = 'Mark Normal';
-    btnNormal.addEventListener('click', () => retrainNormalFlow(r.src, r.dst, r.dport));
+    const canMarkNormal = r.is_anomaly && !r.is_allowlisted;
+    btnNormal.disabled = !canMarkNormal;
+    btnNormal.title = canMarkNormal
+      ? 'Retrain model on this flow as benign'
+      : (r.is_allowlisted ? 'Already allowlisted' : 'Already normal');
+    if (canMarkNormal) {
+      btnNormal.addEventListener('click', () => retrainNormalFlow(r.src, r.dst, r.dport));
+    }
 
     const btnAllow = document.createElement('button');
     btnAllow.className = 'tbl-btn';
@@ -203,7 +219,14 @@ export function renderTableView(): void {
     const btnBlock = document.createElement('button');
     btnBlock.className = 'tbl-btn danger';
     btnBlock.textContent = 'Block 30m';
-    btnBlock.addEventListener('click', () => blockIp30m(r.dst));
+    const isProtected = isProtectedLocalIp(r.dst);
+    btnBlock.disabled = isProtected;
+    btnBlock.title = isProtected
+      ? 'Protected loopback/LAN/private address'
+      : `Temporarily block ${r.dst} for 30 minutes`;
+    if (!isProtected) {
+      btnBlock.addEventListener('click', () => blockIp30m(r.dst));
+    }
 
     tdAct.appendChild(btnNormal);
     tdAct.appendChild(btnAllow);
@@ -273,6 +296,10 @@ function downloadFile(name: string, content: string, mime: string): void {
 
 export function exportFilteredCsv(): void {
   const list = getFilteredRows();
+  if (list.length === 0) {
+    showSystemToast('EXPORT SKIPPED', 'No matching rows to export.', true);
+    return;
+  }
   const header = 'time,process,src,dst,city,country,dport,proto,mse,stage,hits,top_drivers\n';
   const body = list
     .map((r) => {
@@ -282,16 +309,22 @@ export function exportFilteredCsv(): void {
     .join('\n');
   downloadFile('oversight-connections.csv', header + body, 'text/csv;charset=utf-8');
   (window as any).__LAST_EXPORT__ = { type: 'csv', count: list.length };
+  showSystemToast('CSV EXPORTED', `Downloaded oversight-connections.csv (${list.length} rows).`, false);
 }
 
 export function exportFilteredJson(): void {
   const list = getFilteredRows();
+  if (list.length === 0) {
+    showSystemToast('EXPORT SKIPPED', 'No matching rows to export.', true);
+    return;
+  }
   downloadFile(
     'oversight-connections.json',
     JSON.stringify(list, null, 2),
     'application/json;charset=utf-8'
   );
   (window as any).__LAST_EXPORT__ = { type: 'json', count: list.length };
+  showSystemToast('JSON EXPORTED', `Downloaded oversight-connections.json (${list.length} rows).`, false);
 }
 
 export function initConnectionsDrawer(): void {
@@ -328,13 +361,19 @@ export function initConnectionsDrawer(): void {
   (window as any).exportFilteredCsv = exportFilteredCsv;
   (window as any).exportFilteredJson = exportFilteredJson;
   (window as any).undoRetrainClick = () => undoLastRetrain();
-  (window as any).resetModelClick = () => resetBaselineDataset();
+  (window as any).resetModelClick = () => {
+    if (!window.confirm('Reset autoencoder weights back to the factory model_weights.json baseline and clear session overrides?')) return;
+    resetBaselineDataset();
+  };
   (window as any).emergencyUnblockClick = () => emergencyUnblockAll();
   (window as any).quickAllowlist = (proc: string, ip: string) => {
     if (proc) addAllowlistEntry('process', proc);
     else addAllowlistEntry('ip', ip);
     for (const r of rows) {
-      if (r.process_name === proc || r.dst === ip) r.is_allowlisted = true;
+      if ((proc && r.process_name === proc) || (!proc && r.dst === ip)) {
+        r.is_allowlisted = true;
+        r.is_anomaly = false;
+      }
     }
     renderTableView();
     renderAllowlistPanel();

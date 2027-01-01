@@ -35,60 +35,60 @@ function getActiveTheme(): ThemePalette {
   if (cls.contains('retraining-mode')) {
     return {
       name: 'retraining',
-      coast: 'rgba(167, 139, 250, 0.90)',
-      landCap: 'rgba(26, 16, 48, 0.92)',
-      atmosphere: 'rgba(167, 139, 250, 0.45)',
+      coast: '#a78bfa',
+      landCap: '#1a1030',
+      atmosphere: '#a78bfa',
       accentHex: '#a78bfa',
-      normalArc: ['rgba(167, 139, 250, 0.45)', 'rgba(196, 181, 253, 0.95)'],
-      warningArc: ['rgba(245, 158, 11, 0.5)', 'rgba(245, 158, 11, 0.95)'],
-      threatArc: ['rgba(239, 68, 68, 0.6)', 'rgba(239, 68, 68, 1.0)'],
+      normalArc: ['#a78bfa', '#c4b5fd'],
+      warningArc: ['#f59e0b', '#fbbf24'],
+      threatArc: ['#ef4444', '#f87171'],
     };
   }
   if (cls.contains('audit-mode')) {
     return {
       name: 'audit',
-      coast: 'rgba(56, 189, 248, 0.88)',
-      landCap: 'rgba(10, 26, 46, 0.92)',
-      atmosphere: 'rgba(56, 189, 248, 0.40)',
+      coast: '#38bdf8',
+      landCap: '#0a1a2e',
+      atmosphere: '#38bdf8',
       accentHex: '#38bdf8',
-      normalArc: ['rgba(56, 189, 248, 0.45)', 'rgba(125, 211, 252, 0.95)'],
-      warningArc: ['rgba(245, 158, 11, 0.5)', 'rgba(245, 158, 11, 0.95)'],
-      threatArc: ['rgba(239, 68, 68, 0.6)', 'rgba(239, 68, 68, 1.0)'],
+      normalArc: ['#38bdf8', '#7dd3fc'],
+      warningArc: ['#f59e0b', '#fbbf24'],
+      threatArc: ['#ef4444', '#f87171'],
     };
   }
   if (cls.contains('panic-mode')) {
     return {
       name: 'panic',
-      coast: 'rgba(239, 68, 68, 0.90)',
-      landCap: 'rgba(38, 12, 18, 0.92)',
-      atmosphere: 'rgba(239, 68, 68, 0.55)',
+      coast: '#ef4444',
+      landCap: '#260c12',
+      atmosphere: '#ef4444',
       accentHex: '#ef4444',
-      normalArc: ['rgba(94, 199, 192, 0.35)', 'rgba(94, 199, 192, 0.75)'],
-      warningArc: ['rgba(245, 158, 11, 0.55)', 'rgba(245, 158, 11, 0.95)'],
-      threatArc: ['rgba(239, 68, 68, 0.65)', 'rgba(239, 68, 68, 1.0)'],
+      normalArc: ['#5ec7c0', '#86e3dc'],
+      warningArc: ['#f59e0b', '#fbbf24'],
+      threatArc: ['#ef4444', '#f87171'],
     };
   }
   if (cls.contains('warning-mode')) {
     return {
       name: 'warning',
-      coast: 'rgba(245, 158, 11, 0.82)',
-      landCap: 'rgba(28, 24, 14, 0.92)',
-      atmosphere: 'rgba(245, 158, 11, 0.40)',
+      coast: '#f59e0b',
+      landCap: '#1c180e',
+      atmosphere: '#f59e0b',
       accentHex: '#f59e0b',
-      normalArc: ['rgba(94, 199, 192, 0.4)', 'rgba(94, 199, 192, 0.88)'],
-      warningArc: ['rgba(245, 158, 11, 0.55)', 'rgba(245, 158, 11, 1.0)'],
-      threatArc: ['rgba(239, 68, 68, 0.65)', 'rgba(239, 68, 68, 1.0)'],
+      normalArc: ['#5ec7c0', '#86e3dc'],
+      warningArc: ['#f59e0b', '#fbbf24'],
+      threatArc: ['#ef4444', '#f87171'],
     };
   }
   return {
     name: 'normal',
-    coast: 'rgba(94, 199, 192, 0.78)',
-    landCap: 'rgba(14, 34, 48, 0.92)',
-    atmosphere: 'rgba(94, 199, 192, 0.28)',
+    coast: '#5ec7c0',
+    landCap: '#0e2230',
+    atmosphere: '#5ec7c0',
     accentHex: '#5ec7c0',
-    normalArc: ['rgba(94, 199, 192, 0.35)', 'rgba(94, 199, 192, 0.95)'],
-    warningArc: ['rgba(245, 158, 11, 0.50)', 'rgba(245, 158, 11, 0.95)'],
-    threatArc: ['rgba(239, 68, 68, 0.65)', 'rgba(239, 68, 68, 1.0)'],
+    normalArc: ['#5ec7c0', '#86e3dc'],
+    warningArc: ['#f59e0b', '#fbbf24'],
+    threatArc: ['#ef4444', '#f87171'],
   };
 }
 
@@ -112,12 +112,28 @@ function projectEquirect(lng: number, lat: number, w = 960, h = 480): [number, n
 function buildSvgPathFromRings(rings: number[][][]): string {
   let d = '';
   for (const ring of rings) {
+    let segOpen = false;
+    let prevLng: number | null = null;
+    let crossedSeam = false;
     for (let i = 0; i < ring.length; i++) {
       const [lng, lat] = ring[i];
       const [x, y] = projectEquirect(lng, lat);
-      d += i === 0 ? `M${x.toFixed(1)},${y.toFixed(1)}` : `L${x.toFixed(1)},${y.toFixed(1)}`;
+      if (prevLng !== null && Math.abs(lng - prevLng) > 180) {
+        // Split subpath across +/-180 deg antimeridian to prevent horizontal wrap streaks.
+        crossedSeam = true;
+        d += `M${x.toFixed(1)},${y.toFixed(1)}`;
+        segOpen = true;
+      } else if (i === 0 || !segOpen) {
+        d += `M${x.toFixed(1)},${y.toFixed(1)}`;
+        segOpen = true;
+      } else {
+        d += `L${x.toFixed(1)},${y.toFixed(1)}`;
+      }
+      prevLng = lng;
     }
-    d += 'Z';
+    if (!crossedSeam && segOpen) {
+      d += 'Z';
+    }
   }
   return d;
 }
@@ -379,20 +395,24 @@ export function updateGlobeData(): void {
       }
     });
 
-    const hitBoxArcs = consolidatedArcs.map(a => ({ ...a, isHitBox: true }));
-    state.globeWorld!.arcsData([...consolidatedArcs, ...hitBoxArcs]);
+    state.globeWorld!.arcsData(consolidatedArcs);
 
     const uniqueLabels = new Map<string, { lat: number; lng: number; text: string; isAnomaly: boolean; flowCount: number }>();
+    const homeKey = `${state.userLat.toFixed(1)}-${state.userLng.toFixed(1)}`;
     renderArcs.forEach((a: any) => {
       const isOutbound = Math.abs(a.startLat - state.userLat) < 0.01 && Math.abs(a.startLng - state.userLng) < 0.01;
       const remoteLat = isOutbound ? a.endLat : a.startLat;
       const remoteLng = isOutbound ? a.endLng : a.startLng;
       const labelId = `${remoteLat.toFixed(1)}-${remoteLng.toFixed(1)}`;
+      // Skip duplicate label overlapping HOME_NODE coordinates
+      if (labelId === homeKey) return;
+      const txt = a.srcCity || 'Remote Node';
+      if (txt.toLowerCase() === 'local host' && Math.abs(remoteLat - state.userLat) < 1.5 && Math.abs(remoteLng - state.userLng) < 1.5) return;
       if (!uniqueLabels.has(labelId)) {
         uniqueLabels.set(labelId, {
           lat: remoteLat,
           lng: remoteLng,
-          text: a.srcCity || 'Remote Node',
+          text: txt,
           isAnomaly: a.isAnomaly,
           flowCount: 1,
         });
@@ -510,8 +530,10 @@ export function initGlobeViz(): void {
     lastAppliedTheme = theme.name;
 
     state.globeWorld = Globe()(webglHost)
+      .width(globeContainer.clientWidth || window.innerWidth)
+      .height(globeContainer.clientHeight || window.innerHeight)
       .globeMaterial(oceanMaterial)
-      .backgroundColor('rgba(0, 0, 0, 0)')
+      .backgroundColor('#000000')
       .showGraticules(true)
       .showAtmosphere(true)
       .atmosphereColor(theme.atmosphere)
@@ -519,16 +541,16 @@ export function initGlobeViz(): void {
       .polygonsData(landFeatures)
       .polygonAltitude(0.012)
       .polygonCapColor(() => theme.landCap)
-      .polygonSideColor(() => 'rgba(94, 199, 192, 0.14)')
+      .polygonSideColor(() => '#1b3d44')
       .polygonStrokeColor(() => theme.coast)
       .polygonLabel(() => '')
       .pointOfView({ lat: state.userLat, lng: state.userLng, altitude: 1.9 })
-      .arcColor((d: any) => d.isHitBox ? ['rgba(0,0,0,0)', 'rgba(0,0,0,0)'] : d.baseColor)
-      .arcAltitude((d: any) => d.altitude || 0.25)
-      .arcDashLength((d: any) => d.isHitBox ? 1.0 : (d.isAnomaly ? 0.55 : 0.42))
-      .arcDashGap((d: any) => d.isHitBox ? 0 : (d.isAnomaly ? 0.2 : 0.18))
-      .arcDashAnimateTime((d: any) => d.isHitBox ? 0 : (d.isAnomaly ? 1100 : 2200))
-      .arcStroke((d: any) => d.isHitBox ? 3.5 : (d.isAnomaly ? 1.15 : 0.55))
+      .arcColor((d: any) => d.baseColor)
+      .arcAltitude((d: any) => d.altitude || 0.34)
+      .arcDashLength((d: any) => d.isAnomaly ? 0.55 : 0.42)
+      .arcDashGap((d: any) => d.isAnomaly ? 0.2 : 0.18)
+      .arcDashAnimateTime((d: any) => d.isAnomaly ? 1100 : 2200)
+      .arcStroke((d: any) => d.isAnomaly ? 0.72 : 0.48)
       .arcsTransitionDuration(0)
       .arcLabel((d: any) => {
         const proc = d.process_name || 'net-flow';
@@ -552,10 +574,10 @@ export function initGlobeViz(): void {
       .labelText('text')
       .labelSize((d: any) => d.text === 'HOME_NODE' ? 1.1 : (d.isAnomaly ? 1.15 : 0.85))
       .labelDotRadius((d: any) => d.text === 'HOME_NODE' ? 0.55 : 0.35)
-      .labelColor((d: any) => d.text === 'HOME_NODE' ? '#5ec7c0' : (d.isAnomaly ? '#ef4444' : 'rgba(226,232,240,0.9)'))
+      .labelColor((d: any) => d.text === 'HOME_NODE' ? '#5ec7c0' : (d.isAnomaly ? '#ef4444' : '#e2e8f0'))
       .labelResolution(4)
       .labelAltitude(0.025)
-      .ringColor((d: any) => d.isAnomaly ? 'rgba(239, 68, 68, 0.9)' : 'rgba(94, 199, 192, 0.6)')
+      .ringColor((d: any) => d.isAnomaly ? '#ef4444' : '#5ec7c0')
       .ringMaxRadius((d: any) => d.isAnomaly ? 10 : 3.5)
       .ringPropagationSpeed((d: any) => d.isAnomaly ? 6 : 1.8)
       .ringRepeatPeriod((d: any) => d.isAnomaly ? 700 : 1400);
@@ -624,6 +646,11 @@ export function initGlobeViz(): void {
       const mat = new THREE.PointsMaterial({ color: 0x9ad8dc, size: 0.75, transparent: true, opacity: 0.65 });
       scene.add(new THREE.Points(geo, mat));
     } catch { /* skip starfield if unavailable */ }
+
+    // Sync canvas immediately and whenever #globeViz resizes
+    resizeGlobe();
+    const ro = new ResizeObserver(() => resizeGlobe());
+    ro.observe(globeContainer);
 
     (window as any).__OVERSIGHT_GLOBE_STATS__ = {
       polygons: landFeatures.length,
