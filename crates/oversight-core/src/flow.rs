@@ -291,4 +291,25 @@ mod tests {
         assert_eq!(tcp_flow.features[10], 16384.0); // swin
         assert_eq!(tcp_flow.features[11], 8192.0); // dwin
     }
+
+    #[test]
+    fn parses_ethernet_ipv6_tcp_flow() {
+        let mut frame = Vec::new();
+        PacketBuilder::ethernet2([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])
+            .ipv6(
+                "2409:4073::1".parse::<std::net::Ipv6Addr>().unwrap().octets(),
+                "2001:4860:4860::8888".parse::<std::net::Ipv6Addr>().unwrap().octets(),
+                64,
+            )
+            .tcp(52123, 443, 1, 64240)
+            .write(&mut frame, b"hi")
+            .unwrap();
+
+        let pkt = parse_ethernet_frame(&frame).expect("IPv6 TCP frame must parse");
+        assert_eq!(pkt.key.proto, 6);
+        assert_eq!(pkt.key.sport, 52123);
+        assert_eq!(pkt.key.dport, 443);
+        assert_eq!(pkt.ttl, 64);
+        assert!(pkt.key.src.is_ipv6() && pkt.key.dst.is_ipv6());
+    }
 }

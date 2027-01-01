@@ -281,7 +281,10 @@ function applyTick(tick: TelemetryTick): void {
       liveBadge.textContent = 'ENGINE PAUSED';
       liveBadge.className = 'mode-pill';
     } else if (tick.mode === 'LIVE' && tick.capture_status === 'live') {
-      liveBadge.textContent = 'LIVE CAPTURE';
+      liveBadge.textContent = 'LIVE CAPTURE (NPCAP)';
+      liveBadge.className = 'mode-pill live';
+    } else if (tick.capture_status === 'live_sockets') {
+      liveBadge.textContent = 'LIVE CAPTURE (SOCKETS)';
       liveBadge.className = 'mode-pill live';
     } else {
       liveBadge.textContent = 'DEMO MODE';
@@ -537,7 +540,10 @@ export async function updateBackgroundStats(): Promise<void> {
         liveBadge.textContent = 'ENGINE PAUSED';
         liveBadge.className = 'mode-pill';
       } else if (snap.mode === 'LIVE' && snap.capture_status === 'live') {
-        liveBadge.textContent = 'LIVE CAPTURE';
+        liveBadge.textContent = 'LIVE CAPTURE (NPCAP)';
+        liveBadge.className = 'mode-pill live';
+      } else if (snap.capture_status === 'live_sockets') {
+        liveBadge.textContent = 'LIVE CAPTURE (SOCKETS)';
         liveBadge.className = 'mode-pill live';
       } else {
         liveBadge.textContent = 'DEMO MODE';

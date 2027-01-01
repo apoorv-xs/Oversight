@@ -118,10 +118,21 @@ fn static_fallback(ip: IpAddr) -> GeoLocation {
             }
         }
         IpAddr::V6(v6) => {
-            if v6.is_loopback() {
-                loc(8.5241, 76.9366, "LAN", "Local Host")
-            } else {
-                loc(37.7749, -122.4194, "US", "IPv6 Edge")
+            let segs = v6.segments();
+            if v6.is_loopback()
+                || (segs[0] & 0xffc0) == 0xfe80
+                || (segs[0] & 0xfe00) == 0xfc00
+            {
+                return loc(12.9716, 77.5946, "LAN", "Local Host");
+            }
+            match (segs[0], segs[1]) {
+                (0x2001, 0x4860) | (0x2404, 0x6800) => loc(37.4220, -122.0841, "US", "Google Edge"),
+                (0x2606, 0x4700) | (0x2400, 0xcb00) => loc(37.7749, -122.4194, "US", "Cloudflare Edge"),
+                (0x2620, 0x01ec) | (0x2603, _) => loc(47.6062, -122.3321, "US", "Microsoft Edge"),
+                (0x2a03, 0x2880) => loc(53.3498, -6.2603, "IE", "Meta Edge"),
+                (0x2600, 0x1900) | (0x2600, 0x1901) => loc(39.0438, -77.4874, "US", "Cloud Edge"),
+                (0x2409, _) | (0x2405, _) | (0x2401, _) => loc(19.0760, 72.8777, "IN", "Mumbai"),
+                _ => loc(51.5072, -0.1276, "GB", "IPv6 Edge"),
             }
         }
     }

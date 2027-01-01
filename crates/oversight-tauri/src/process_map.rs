@@ -9,6 +9,16 @@ use std::sync::{
 use std::thread;
 use std::time::Duration;
 
+#[derive(Debug, Clone)]
+pub struct ActiveConnection {
+    pub src: std::net::IpAddr,
+    pub dst: std::net::IpAddr,
+    pub sport: u16,
+    pub dport: u16,
+    pub proto: u8,
+    pub process_name: String,
+}
+
 #[derive(Debug, Default, Clone)]
 struct TableSnapshot {
     /// `(protocol_num, local_port) -> pid`
@@ -17,6 +27,8 @@ struct TableSnapshot {
     pid_to_name: HashMap<u32, String>,
     /// Risky listening TCP ports currently open on this host (e.g. 3389, 445).
     risky_listening_ports: Vec<u16>,
+    /// Active established IPv4/IPv6 TCP connections for live socket fallback.
+    active_conns: Vec<ActiveConnection>,
     /// Count of active socket entries.
     total_sockets: usize,
 }
@@ -86,6 +98,13 @@ impl ProcessMap {
     pub fn total_sockets(&self) -> usize {
         self.inner.read().map(|g| g.total_sockets).unwrap_or(0)
     }
+
+    pub fn active_connections(&self) -> Vec<ActiveConnection> {
+        self.inner
+            .read()
+            .map(|g| g.active_conns.clone())
+            .unwrap_or_default()
+    }
 }
 
 impl Drop for ProcessMap {
@@ -109,6 +128,7 @@ fn collect_snapshot(pid_cache: &mut HashMap<u32, String>) -> TableSnapshot {
     let mut port_to_pid: HashMap<(u8, u16), u32> = HashMap::new();
     let mut active_pids: HashSet<u32> = HashSet::new();
     let mut risky_ports: HashSet<u16> = HashSet::new();
+    let mut raw_conns: Vec<(std::net::IpAddr, std::net::IpAddr, u16, u16, u8, u32)> = Vec::new();
     let mut total_sockets = 0usize;
 
     // Helper: read IPv4 TCP table
@@ -141,12 +161,17 @@ fn collect_snapshot(pid_cache: &mut HashMap<u32, String>) -> TableSnapshot {
                     );
                     for row in rows {
                         let port = u16::from_be((row.dwLocalPort & 0xFFFF) as u16);
+                        let rport = u16::from_be((row.dwRemotePort & 0xFFFF) as u16);
                         let pid = row.dwOwningPid;
                         port_to_pid.entry((6, port)).or_insert(pid);
                         active_pids.insert(pid);
                         total_sockets += 1;
                         if row.dwState == MIB_TCP_STATE_LISTEN && (port == 3389 || port == 445) {
                             risky_ports.insert(port);
+                        } else if row.dwState == 5 && row.dwRemoteAddr != 0 {
+                            let src = std::net::IpAddr::V4(std::net::Ipv4Addr::from(row.dwLocalAddr.to_ne_bytes()));
+                            let dst = std::net::IpAddr::V4(std::net::Ipv4Addr::from(row.dwRemoteAddr.to_ne_bytes()));
+                            raw_conns.push((src, dst, port, rport, 6, pid));
                         }
                     }
                 }
@@ -183,12 +208,26 @@ fn collect_snapshot(pid_cache: &mut HashMap<u32, String>) -> TableSnapshot {
                 );
                 for row in rows {
                     let port = u16::from_be((row.dwLocalPort & 0xFFFF) as u16);
+                    let rport = u16::from_be((row.dwRemotePort & 0xFFFF) as u16);
                     let pid = row.dwOwningPid;
                     port_to_pid.entry((6, port)).or_insert(pid);
                     active_pids.insert(pid);
                     total_sockets += 1;
                     if row.dwState == MIB_TCP_STATE_LISTEN && (port == 3389 || port == 445) {
                         risky_ports.insert(port);
+                    } else if row.dwState == 5 {
+                        let dst6 = std::net::Ipv6Addr::from(row.ucRemoteAddr);
+                        if !dst6.is_unspecified() {
+                            let src6 = std::net::Ipv6Addr::from(row.ucLocalAddr);
+                            raw_conns.push((
+                                std::net::IpAddr::V6(src6),
+                                std::net::IpAddr::V6(dst6),
+                                port,
+                                rport,
+                                6,
+                                pid,
+                            ));
+                        }
                     }
                 }
             }
@@ -290,10 +329,27 @@ fn collect_snapshot(pid_cache: &mut HashMap<u32, String>) -> TableSnapshot {
     let mut risky_listening_ports: Vec<u16> = risky_ports.into_iter().collect();
     risky_listening_ports.sort_unstable();
 
+    let active_conns: Vec<ActiveConnection> = raw_conns
+        .into_iter()
+        .take(64)
+        .map(|(src, dst, sport, dport, proto, pid)| ActiveConnection {
+            src,
+            dst,
+            sport,
+            dport,
+            proto,
+            process_name: pid_to_name
+                .get(&pid)
+                .cloned()
+                .unwrap_or_else(|| format!("pid:{pid}")),
+        })
+        .collect();
+
     TableSnapshot {
         port_to_pid,
         pid_to_name,
         risky_listening_ports,
+        active_conns,
         total_sockets,
     }
 }

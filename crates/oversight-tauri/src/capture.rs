@@ -267,18 +267,35 @@ fn run_live_wpcap(tx: &Sender<CaptureEvent>, cmd_rx: &Receiver<CaptureCommand>) 
             return false;
         }
 
-        let mut selected = devs;
+        // Prefer active default-route physical NIC GUID over first virtual adapter.
+        let preferred_guids = active_adapter_guids();
+        let mut candidates: Vec<(*mut PcapIf, String, String)> = Vec::new();
         let mut cur = devs;
         while !cur.is_null() {
             if !(*cur).name.is_null() {
-                let name = CStr::from_ptr((*cur).name).to_string_lossy();
-                if !name.contains("Loopback") {
-                    selected = cur;
-                    break;
-                }
+                let name = CStr::from_ptr((*cur).name).to_string_lossy().into_owned();
+                let desc = if !(*cur).description.is_null() {
+                    CStr::from_ptr((*cur).description).to_string_lossy().into_owned()
+                } else {
+                    name.clone()
+                };
+                candidates.push((cur, name, desc));
             }
             cur = (*cur).next;
         }
+        let chosen_idx = pick_best_adapter_index(
+            &candidates
+                .iter()
+                .map(|(_, n, d)| (n.as_str(), d.as_str()))
+                .collect::<Vec<_>>(),
+            &preferred_guids,
+        );
+        let Some((selected, _, _)) = chosen_idx.map(|i| &candidates[i]) else {
+            free_all(devs);
+            let _ = FreeLibrary(module);
+            return false;
+        };
+        let selected = *selected;
 
         if (*selected).name.is_null() {
             free_all(devs);
@@ -371,5 +388,121 @@ fn run_live_wpcap(tx: &Sender<CaptureEvent>, cmd_rx: &Receiver<CaptureCommand>) 
                 }
             }
         }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn active_adapter_guids() -> Vec<String> {
+    use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows::Win32::Networking::WinSock::AF_UNSPEC;
+
+    let mut guids = Vec::new();
+    let mut buf_len: u32 = 16 * 1024;
+    let mut buf = vec![0u8; buf_len as usize];
+    unsafe {
+        let mut ret = GetAdaptersAddresses(
+            AF_UNSPEC.0 as u32,
+            GAA_FLAG_INCLUDE_GATEWAYS,
+            None,
+            Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
+            &mut buf_len,
+        );
+        if ret == ERROR_BUFFER_OVERFLOW.0 {
+            buf.resize(buf_len as usize, 0u8);
+            ret = GetAdaptersAddresses(
+                AF_UNSPEC.0 as u32,
+                GAA_FLAG_INCLUDE_GATEWAYS,
+                None,
+                Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
+                &mut buf_len,
+            );
+        }
+        if ret != 0 {
+            return guids;
+        }
+        let mut cur = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+        while !cur.is_null() {
+            let a = &*cur;
+            if a.OperStatus == IfOperStatusUp && !a.FirstGatewayAddress.is_null() {
+                let desc = a.Description.to_string().unwrap_or_default().to_ascii_lowercase();
+                let friendly = a.FriendlyName.to_string().unwrap_or_default().to_ascii_lowercase();
+                let is_virtual = desc.contains("loopback")
+                    || desc.contains("wan miniport")
+                    || desc.contains("bluetooth")
+                    || desc.contains("virtual")
+                    || desc.contains("hyper-v")
+                    || friendly.contains("wsl")
+                    || friendly.contains("vethernet");
+                if !is_virtual {
+                    if let Ok(name) = a.AdapterName.to_string() {
+                        guids.push(name.to_ascii_lowercase());
+                    }
+                }
+            }
+            cur = a.Next;
+        }
+    }
+    guids
+}
+
+#[cfg(not(target_os = "windows"))]
+fn active_adapter_guids() -> Vec<String> {
+    Vec::new()
+}
+
+pub fn pick_best_adapter_index(
+    candidates: &[(&str, &str)],
+    preferred_guids: &[String],
+) -> Option<usize> {
+    for guid in preferred_guids {
+        let g = guid.to_ascii_lowercase();
+        if let Some((idx, _)) = candidates
+            .iter()
+            .enumerate()
+            .find(|(_, (name, _))| name.to_ascii_lowercase().contains(&g))
+        {
+            return Some(idx);
+        }
+    }
+    // Fallback: prefer Wi-Fi / Ethernet over virtual/miniport/bluetooth/loopback
+    candidates
+        .iter()
+        .enumerate()
+        .find(|(_, (name, desc))| {
+            let s = format!("{name} {desc}").to_ascii_lowercase();
+            !s.contains("loopback")
+                && !s.contains("miniport")
+                && !s.contains("bluetooth")
+                && !s.contains("wsl")
+                && !s.contains("hyper-v")
+                && (s.contains("wi-fi") || s.contains("wireless") || s.contains("ethernet"))
+        })
+        .or_else(|| {
+            candidates
+                .iter()
+                .enumerate()
+                .find(|(_, (name, _))| !name.to_ascii_lowercase().contains("loopback"))
+        })
+        .map(|(i, _)| i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_default_route_guid_over_virtual_adapters() {
+        let devs = [
+            ("\\Device\\NPF_Loopback", "Adapter for loopback"),
+            ("\\Device\\NPF_{11111111-1111}", "WAN Miniport (IP)"),
+            ("\\Device\\NPF_{22222222-2222}", "Realtek Wi-Fi 6"),
+        ];
+        let guids = vec!["{22222222-2222}".to_string()];
+        assert_eq!(pick_best_adapter_index(&devs, &guids), Some(2));
+        assert_eq!(pick_best_adapter_index(&devs, &[]), Some(2));
     }
 }
