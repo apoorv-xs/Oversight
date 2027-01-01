@@ -1,13 +1,15 @@
 /* --- OVERSIGHT Entry Point --- */
 
 import { state } from './state';
-import { toggleAiCapture, initSocketEvents, updateBackgroundStats, handleStartCapture, updateFlowTimeout, setSensitivityPreset, resetBaselineDataset, toggleSimulator } from './api';
+import { toggleAiCapture, updateBackgroundStats, handleStartCapture, updateFlowTimeout, setSensitivityPreset, resetBaselineDataset, toggleSimulator, exportSecurityDossier, hideToTray, triggerSimulatedAttack } from './api';
 import { initGlobeViz, resizeGlobe } from './globe';
 import { initHeartbeat } from './heartbeat';
 import { initConfidenceCurve } from './confidence';
-import { fetchWhitelist, showSystemToast, toggleLockOn } from './ui';
-import { toggleScannerModal } from './ui/scanner';
-import { initConnectionsDrawer } from './ui/table';
+import { fetchWhitelist } from './ui';
+import { toggleScannerModal, runFullSecurityScan, switchScannerTab, toggleSoundState } from './ui/scanner';
+import { toggleNotificationOverlay, clearNotifications } from './ui/notifications';
+import { closeExplainabilityModal } from './ui/render';
+import { initConnectionsDrawer, toggleConnectionsDrawer, exportFilteredCsv, exportFilteredJson } from './ui/table';
 import { audio } from './audio';
 (window as any).toggleScannerModal = toggleScannerModal;
 
@@ -71,6 +73,89 @@ import '../static/css/notifications.css';
 function setupInteractions(): void {
   const btnToggle = document.getElementById('btnToggleCapture');
   if (btnToggle) btnToggle.addEventListener('click', toggleAiCapture);
+
+  // Top bar actions (strict CSP compliant: zero inline onclick handlers)
+  document.getElementById('btnSimulateAttack')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('simulateDropdown')?.classList.toggle('open');
+  });
+  document.querySelectorAll<HTMLButtonElement>('#simulateDropdown button[data-attack-kind]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.getElementById('simulateDropdown')?.classList.remove('open');
+      const kind = btn.dataset.attackKind || 'syn_scan';
+      triggerSimulatedAttack(kind);
+    });
+  });
+  document.getElementById('btnToggleDemo')?.addEventListener('click', () => (window as any).toggleDemoMode?.());
+  document.getElementById('btnToggleTable')?.addEventListener('click', () => toggleConnectionsDrawer());
+  document.getElementById('btnToggleEco')?.addEventListener('click', () => (window as any).toggleEcoMode?.());
+  document.getElementById('btnHideToTray')?.addEventListener('click', () => hideToTray());
+  document.getElementById('btnExportDossier')?.addEventListener('click', () => exportSecurityDossier());
+  document.getElementById('btnOpenScanner')?.addEventListener('click', () => toggleScannerModal());
+  document.getElementById('btnToggleSound')?.addEventListener('click', () => toggleSoundState());
+  document.getElementById('btnNotifications')?.addEventListener('click', () => toggleNotificationOverlay());
+
+  // Panel collapse buttons
+  document.querySelectorAll<HTMLButtonElement>('button[data-collapse-panel]').forEach((btn) => {
+    btn.addEventListener('click', () => (window as any).togglePanel?.(btn));
+  });
+
+  // Sensitivity presets & baseline purge
+  document.getElementById('btnPresetAggr')?.addEventListener('click', () => (window as any).selectSensitivityPreset?.('aggressive'));
+  document.getElementById('btnPresetBal')?.addEventListener('click', () => (window as any).selectSensitivityPreset?.('balanced'));
+  document.getElementById('btnPresetCons')?.addEventListener('click', () => (window as any).selectSensitivityPreset?.('conservative'));
+  document.getElementById('btnResetBaseline')?.addEventListener('click', () => (window as any).confirmPurgeBaseline?.());
+
+  // Connections & Alerts drawer controls
+  const connDrawer = document.getElementById('connectionsDrawer');
+  connDrawer?.addEventListener('click', (e) => {
+    if (e.target === connDrawer) toggleConnectionsDrawer(false);
+  });
+  document.getElementById('btnCloseConn')?.addEventListener('click', () => toggleConnectionsDrawer(false));
+  document.getElementById('btnUndoRetrain')?.addEventListener('click', () => (window as any).undoRetrainClick?.());
+  document.getElementById('btnResetModel')?.addEventListener('click', () => (window as any).resetModelClick?.());
+  document.getElementById('btnEmergencyUnblock')?.addEventListener('click', () => (window as any).emergencyUnblockClick?.());
+  document.getElementById('btnExportCsv')?.addEventListener('click', () => exportFilteredCsv());
+  document.getElementById('btnExportJson')?.addEventListener('click', () => exportFilteredJson());
+  document.getElementById('btnSortMse')?.addEventListener('click', () => (window as any).sortConnTable?.('mse'));
+  document.getElementById('btnSortHits')?.addEventListener('click', () => (window as any).sortConnTable?.('hit_count'));
+  document.getElementById('btnAddAllowlist')?.addEventListener('click', () => (window as any).submitAllowlistForm?.());
+  document.querySelectorAll<HTMLButtonElement>('.conn-filter-chip[data-conn-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = (btn.dataset.connFilter || 'all') as 'all' | 'alerts' | 'allowlisted';
+      (window as any).setConnFilter?.(mode, btn);
+    });
+  });
+
+  // Notifications overlay
+  document.getElementById('btnClearNotif')?.addEventListener('click', () => clearNotifications());
+  document.getElementById('btnCloseNotif')?.addEventListener('click', () => toggleNotificationOverlay());
+
+  // Security Scanner / Posture modal
+  const scannerOverlay = document.getElementById('scannerOverlay');
+  scannerOverlay?.addEventListener('click', (e) => {
+    if (e.target === scannerOverlay) toggleScannerModal();
+  });
+  document.getElementById('btnRunScan')?.addEventListener('click', () => runFullSecurityScan());
+  document.getElementById('btnCloseScanner')?.addEventListener('click', () => toggleScannerModal());
+  document.getElementById('tabScannerAudit')?.addEventListener('click', () => switchScannerTab('AUDIT'));
+  document.getElementById('tabScannerWhitelist')?.addEventListener('click', () => switchScannerTab('WHITELIST'));
+
+  // Explainability modal
+  const explainOverlay = document.getElementById('explainabilityOverlay');
+  explainOverlay?.addEventListener('click', (e) => {
+    if (e.target === explainOverlay) closeExplainabilityModal();
+  });
+  document.getElementById('btnCloseExplain')?.addEventListener('click', () => closeExplainabilityModal());
+  document.getElementById('btnDismissExplain')?.addEventListener('click', () => closeExplainabilityModal());
+
+  // Keyboard shortcuts modal
+  const shortcutsOverlay = document.getElementById('keyboardShortcutsOverlay');
+  shortcutsOverlay?.addEventListener('click', (e) => {
+    if (e.target === shortcutsOverlay) (window as any).toggleKeyboardShortcutsModal?.();
+  });
+  document.getElementById('btnCloseShortcuts')?.addEventListener('click', () => (window as any).toggleKeyboardShortcutsModal?.());
+  document.getElementById('btnDismissShortcuts')?.addEventListener('click', () => (window as any).toggleKeyboardShortcutsModal?.());
 
   const statBoxAnomalies = document.getElementById('statBoxAnomalies');
   const statBoxSafe = document.getElementById('statBoxSafe');

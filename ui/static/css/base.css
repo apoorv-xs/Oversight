@@ -205,6 +205,32 @@ body.audit-mode {
     flex-shrink: 0;
 }
 
+/* Sprint 4F: Strict clickability & stacking hygiene */
+header.top-nav-overlay {
+    z-index: 600;
+    pointer-events: auto;
+}
+
+header.top-nav-overlay button,
+header.top-nav-overlay .btn-outline,
+header.top-nav-overlay .btn-ghost,
+header.top-nav-overlay .mode-pill {
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+.toast-container,
+.modal-overlay:not(.active),
+.conn-drawer-overlay:not(.open),
+.notif-overlay:not(.active),
+#globeFallbackSvg {
+    pointer-events: none;
+}
+
+.toast-container .toast {
+    pointer-events: auto;
+}
+
 /* Sprint 4D/4E Readability & Hit-Target Floor */
 .bottom-stats-bar .bar-label,
 .bottom-stats-bar .bar-value,

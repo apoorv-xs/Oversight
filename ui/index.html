@@ -31,34 +31,34 @@
             </div>
             <div class="nav-actions">
                 <div class="simulate-menu-wrap">
-                    <button class="btn-outline" id="btnSimulateAttack" onclick="window.toggleSimulateMenu()" style="height: 28px; border-color: rgba(255, 42, 42, 0.5); color: var(--status-danger);"
+                    <button class="btn-outline" id="btnSimulateAttack" style="height: 28px; border-color: rgba(255, 42, 42, 0.5); color: var(--status-danger);"
                         title="Trigger simulated attack flows">
                         Attack
                     </button>
                     <div class="simulate-dropdown" id="simulateDropdown">
-                        <button onclick="window.triggerSimulatedAttack('syn_scan')">SYN Scan</button>
-                        <button onclick="window.triggerSimulatedAttack('icmp_flood')">ICMP Flood</button>
-                        <button onclick="window.triggerSimulatedAttack('port_sweep')">Port Sweep</button>
-                        <button onclick="window.triggerSimulatedAttack('p2p_sync')">P2P Sync</button>
+                        <button type="button" data-attack-kind="syn_scan">SYN Scan</button>
+                        <button type="button" data-attack-kind="icmp_flood">ICMP Flood</button>
+                        <button type="button" data-attack-kind="port_sweep">Port Sweep</button>
+                        <button type="button" data-attack-kind="p2p_sync">P2P Sync</button>
                     </div>
                 </div>
-                <button class="btn-outline" id="btnToggleDemo" onclick="window.toggleDemoMode()" style="height: 28px; border-color: rgba(0, 230, 118, 0.4); color: var(--status-safe);"
+                <button class="btn-outline" id="btnToggleDemo" style="height: 28px; border-color: rgba(0, 230, 118, 0.4); color: var(--status-safe);"
                     title="Toggle In-App Synthetic Traffic Simulator">
                     Demo
                 </button>
-                <button class="btn-outline" id="btnToggleTable" onclick="window.toggleConnectionsDrawer()" style="height: 28px; border-color: rgba(94, 199, 192, 0.45); color: #5ec7c0;"
+                <button class="btn-outline" id="btnToggleTable" style="height: 28px; border-color: rgba(94, 199, 192, 0.45); color: #5ec7c0;"
                     title="Open searchable Connections & Alerts table">
                     Table
                 </button>
-                <button class="btn-outline" id="btnToggleEco" onclick="window.toggleEcoMode && window.toggleEcoMode()" style="height: 28px;"
+                <button class="btn-outline" id="btnToggleEco" style="height: 28px;"
                     title="Toggle 2D SVG Eco Mode to save GPU/battery">
                     2D Eco
                 </button>
-                <button class="btn-outline" id="btnHideToTray" onclick="window.hideToTray()" style="height: 28px;"
+                <button class="btn-outline" id="btnHideToTray" style="height: 28px;"
                     title="Destroy WebView and keep Rust monitor running in tray">
                     Tray
                 </button>
-                <button class="btn-outline" onclick="window.exportSecurityDossier()" style="height: 28px;"
+                <button class="btn-outline" id="btnExportDossier" style="height: 28px;"
                     title="Export Security Dossier">
                     Export
                 </button>
@@ -67,12 +67,12 @@
                     <span class="clock-label">SYS_TIME</span>
                     <span class="clock-time" id="headerClock">00:00:00.000</span>
                 </div>
-                <button class="btn-ghost" onclick="toggleScannerModal()" title="Local Host Security Posture">
+                <button class="btn-ghost" id="btnOpenScanner" title="Local Host Security Posture">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                     </svg>
                 </button>
-                <button class="btn-ghost" id="btnToggleSound" onclick="toggleSoundState()" title="Mute Audio">
+                <button class="btn-ghost" id="btnToggleSound" title="Mute Audio">
                     <svg id="soundIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                         style="width: 16px; height: 16px;">
                         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -80,7 +80,7 @@
                         <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                     </svg>
                 </button>
-                <button class="btn-ghost btn-notif" id="btnNotifications" onclick="toggleNotificationOverlay()">
+                <button class="btn-ghost btn-notif" id="btnNotifications">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                         <path d="M13.73 21a2 2 0 0 1-3.46 0" />
@@ -98,7 +98,7 @@
                         <h3 class="panel-title">Tactical Threat Matrix</h3>
                         <div class="pulse-dot" id="leftPanelDot"></div>
                     </div>
-                    <button class="btn-ghost" onclick="togglePanel(this)"
+                    <button class="btn-ghost" id="btnCollapseLeft" data-collapse-panel
                         style="padding: 4px; border-radius: 4px; transition: transform 0.3s;" title="Minimize Panel">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                             stroke-width="2" style="transition: transform 0.3s;">
@@ -152,10 +152,10 @@
                                 style="font-family: var(--font-mono); font-size: 0.6rem; color: var(--status-warn); letter-spacing: 0.5px; font-weight: 700;">BALANCED</span>
                         </div>
                         <div style="display: flex; gap: 4px; width: 100%;">
-                            <button class="filter-btn" id="btnPresetAggr" onclick="window.selectSensitivityPreset('aggressive')" style="flex: 1; padding: 2px 4px; font-size: 0.58rem;" title="Aggressive: Higher recall, flags subtle deviations">AGGR</button>
-                            <button class="filter-btn active" id="btnPresetBal" onclick="window.selectSensitivityPreset('balanced')" style="flex: 1; padding: 2px 4px; font-size: 0.58rem;" title="Balanced: Calibrated default baseline">BAL</button>
-                            <button class="filter-btn" id="btnPresetCons" onclick="window.selectSensitivityPreset('conservative')" style="flex: 1; padding: 2px 4px; font-size: 0.58rem;" title="Conservative: Minimizes false alarms on noisy networks">CONS</button>
-                            <button class="filter-btn danger" id="btnResetBaseline" onclick="window.confirmPurgeBaseline()" style="padding: 2px 6px; font-size: 0.58rem;" title="Purge & Reset Baseline (Poisoning Defense)">PURGE</button>
+                            <button class="filter-btn" id="btnPresetAggr" style="flex: 1; padding: 2px 4px; font-size: 0.58rem;" title="Aggressive: Higher recall, flags subtle deviations">AGGR</button>
+                            <button class="filter-btn active" id="btnPresetBal" style="flex: 1; padding: 2px 4px; font-size: 0.58rem;" title="Balanced: Calibrated default baseline">BAL</button>
+                            <button class="filter-btn" id="btnPresetCons" style="flex: 1; padding: 2px 4px; font-size: 0.58rem;" title="Conservative: Minimizes false alarms on noisy networks">CONS</button>
+                            <button class="filter-btn danger" id="btnResetBaseline" style="padding: 2px 6px; font-size: 0.58rem;" title="Purge & Reset Baseline (Poisoning Defense)">PURGE</button>
                         </div>
                     </div>
 
@@ -181,7 +181,7 @@
                     </div>
                     <div style="display: flex; align-items: center; gap: 12px;">
                         <span class="stat-value tech-value" id="activeFlowsCount" style="font-size: 1.2rem;">0</span>
-                        <button class="btn-ghost" onclick="togglePanel(this)"
+                        <button class="btn-ghost" id="btnCollapseRight" data-collapse-panel
                             style="padding: 4px; border-radius: 4px; transition: transform 0.3s;" title="Minimize Panel">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                 stroke-width="2" style="transition: transform 0.3s;">
@@ -301,7 +301,7 @@
     <div id="npcapSetupBanner" class="npcap-banner" style="display:none;"></div>
 
     <!-- Docked Connections & Alerts Table Drawer -->
-    <div id="connectionsDrawer" class="conn-drawer-overlay" onclick="if(event.target===this)window.toggleConnectionsDrawer(false)">
+    <div id="connectionsDrawer" class="conn-drawer-overlay">
         <div class="conn-drawer-card">
             <div class="conn-drawer-header">
                 <div style="display:flex;align-items:center;gap:10px;">
@@ -309,20 +309,20 @@
                     <span id="connectionsRowCount" class="conn-sub">0 / 0 rows</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <button class="tbl-btn" onclick="window.undoRetrainClick()">Undo Retrain</button>
-                    <button class="tbl-btn danger" onclick="window.resetModelClick()">Reset Model</button>
-                    <button class="tbl-btn danger" id="btnEmergencyUnblock" onclick="window.emergencyUnblockClick()">Emergency Unblock All</button>
-                    <button class="tbl-btn ok" onclick="window.exportFilteredCsv()">Export CSV</button>
-                    <button class="tbl-btn ok" onclick="window.exportFilteredJson()">Export JSON</button>
-                    <button class="btn-close" onclick="window.toggleConnectionsDrawer(false)">&times;</button>
+                    <button class="tbl-btn" id="btnUndoRetrain">Undo Retrain</button>
+                    <button class="tbl-btn danger" id="btnResetModel">Reset Model</button>
+                    <button class="tbl-btn danger" id="btnEmergencyUnblock">Emergency Unblock All</button>
+                    <button class="tbl-btn ok" id="btnExportCsv">Export CSV</button>
+                    <button class="tbl-btn ok" id="btnExportJson">Export JSON</button>
+                    <button class="btn-close" id="btnCloseConn">&times;</button>
                 </div>
             </div>
             <div class="conn-toolbar">
                 <input id="connSearchInput" type="text" placeholder="Search process, IP, city, country, or port..." />
                 <div class="conn-chips">
-                    <button class="conn-filter-chip active" onclick="window.setConnFilter('all', this)">All</button>
-                    <button class="conn-filter-chip" onclick="window.setConnFilter('alerts', this)">Alerts Only</button>
-                    <button class="conn-filter-chip" onclick="window.setConnFilter('allowlisted', this)">Allowlisted</button>
+                    <button class="conn-filter-chip active" data-conn-filter="all">All</button>
+                    <button class="conn-filter-chip" data-conn-filter="alerts">Alerts Only</button>
+                    <button class="conn-filter-chip" data-conn-filter="allowlisted">Allowlisted</button>
                 </div>
             </div>
             <div class="conn-table-scroll">
@@ -332,8 +332,8 @@
                             <th>Process</th>
                             <th>Destination</th>
                             <th>Port/Proto</th>
-                            <th class="sortable" onclick="window.sortConnTable('mse')">MSE + Top Drivers &#x2195;</th>
-                            <th class="sortable" onclick="window.sortConnTable('hit_count')" style="text-align:right;">Hits &#x2195;</th>
+                            <th class="sortable" id="btnSortMse">MSE + Top Drivers &#x2195;</th>
+                            <th class="sortable" id="btnSortHits" style="text-align:right;">Hits &#x2195;</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
@@ -350,7 +350,7 @@
                         <option value="ip">IP / CIDR</option>
                     </select>
                     <input id="alValueInput" type="text" placeholder="chrome.exe or 198.51.100.0/24" />
-                    <button class="tbl-btn ok" onclick="window.submitAllowlistForm()">Add</button>
+                    <button class="tbl-btn ok" id="btnAddAllowlist">Add</button>
                 </div>
                 <div id="allowlistPanelItems" class="conn-allowlist-items"></div>
             </div>
@@ -366,9 +366,9 @@
                     <div class="brand-dot" title="Alert Status"></div>
                 </div>
                 <div style="display: flex; gap: 12px; align-items: center;">
-                    <button class="btn-ghost" onclick="clearNotifications()"
+                    <button class="btn-ghost" id="btnClearNotif"
                         style="font-size: 0.75rem; padding: 4px 10px;">Clear All</button>
-                    <button class="btn-close" onclick="toggleNotificationOverlay()">&times;</button>
+                    <button class="btn-close" id="btnCloseNotif">&times;</button>
                 </div>
             </header>
             <section class="notif-list" id="notifList">
@@ -378,7 +378,7 @@
     </div>
 
     <!-- Security Scanner / Diagnostics Modal -->
-    <div id="scannerOverlay" class="modal-overlay" onclick="if(event.target===this)toggleScannerModal()">
+    <div id="scannerOverlay" class="modal-overlay">
         <div class="modal-card modal-audit modal-card-lg">
             <header class="scanner-header">
                 <div style="display: flex; align-items: center; gap: 10px;">
@@ -386,13 +386,13 @@
                     <h2>Local Host Security Posture</h2>
                 </div>
                 <div style="display: flex; gap: 12px; align-items: center;">
-                    <button class="btn-action" id="btnRunScan" onclick="runFullSecurityScan()">INITIATE AUDIT</button>
-                    <button class="btn-close" onclick="toggleScannerModal()">&times;</button>
+                    <button class="btn-action" id="btnRunScan">INITIATE AUDIT</button>
+                    <button class="btn-close" id="btnCloseScanner">&times;</button>
                 </div>
             </header>
             <div class="scanner-tabs">
-                <button class="tab-btn active" id="tabScannerAudit" onclick="switchScannerTab('AUDIT')">DIAGNOSTICS AUDIT</button>
-                <button class="tab-btn" id="tabScannerWhitelist" onclick="switchScannerTab('WHITELIST')">WHITELIST MANAGER</button>
+                <button class="tab-btn active" id="tabScannerAudit">DIAGNOSTICS AUDIT</button>
+                <button class="tab-btn" id="tabScannerWhitelist">WHITELIST MANAGER</button>
             </div>
             <section class="scanner-body" id="scannerBody" style="position: relative;">
                 <div id="scannerAuditView" style="width: 100%; height: 100%; display: block; overflow-y: auto; position: relative;">
@@ -414,21 +414,21 @@
     </div>
 
     <!-- Explainability Modal / Threat Decomposition Dialog -->
-    <div id="explainabilityOverlay" class="modal-overlay" onclick="if(event.target===this)window.closeExplainabilityModal()">
+    <div id="explainabilityOverlay" class="modal-overlay">
         <div class="modal-card modal-threat">
             <header style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 14px; margin-bottom: 16px;">
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <div style="width: 8px; height: 8px; border-radius: 50%; background: var(--status-danger); box-shadow: 0 0 10px var(--status-danger);"></div>
                     <h2 style="font-family: Inter, sans-serif; font-weight: 700; font-size: 0.95rem; color: #ffffff; letter-spacing: 0.06em; text-transform: uppercase; margin: 0;">AI Behavioral Anomaly Breakdown</h2>
                 </div>
-                <button class="btn-close" onclick="window.closeExplainabilityModal()">&times;</button>
+                <button class="btn-close" id="btnCloseExplain">&times;</button>
             </header>
             <div id="explainabilityBody" style="display: flex; flex-direction: column; gap: 16px; font-family: Inter, sans-serif; overflow-y: auto; padding-right: 4px;">
                 <!-- Populated dynamically via renderExplainabilityModal -->
             </div>
             <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08);">
                 <button class="btn-outline" id="btnExplainWhitelist" style="font-size: 0.78rem; padding: 7px 18px; border-color: rgba(255, 179, 0, 0.4); color: var(--status-warn); background: rgba(255, 179, 0, 0.06);">Mark as Verified Exception</button>
-                <button class="btn-outline" onclick="window.closeExplainabilityModal()" style="font-size: 0.78rem; padding: 7px 18px; border-color: rgba(255,255,255,0.18); color: #ffffff; background: rgba(255,255,255,0.06);">Dismiss Report</button>
+                <button class="btn-outline" id="btnDismissExplain" style="font-size: 0.78rem; padding: 7px 18px; border-color: rgba(255,255,255,0.18); color: #ffffff; background: rgba(255,255,255,0.06);">Dismiss Report</button>
             </div>
 
 
@@ -436,14 +436,14 @@
     </div>
 
     <!-- Keyboard Shortcuts Help Modal -->
-    <div id="keyboardShortcutsOverlay" class="modal-overlay" onclick="if(event.target===this)(window as any).toggleKeyboardShortcutsModal()">
+    <div id="keyboardShortcutsOverlay" class="modal-overlay">
         <div class="modal-card modal-help modal-card-sm">
             <header style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 14px; margin-bottom: 16px;">
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <div style="width: 8px; height: 8px; border-radius: 50%; background: var(--status-warn); box-shadow: 0 0 10px var(--status-warn);"></div>
                     <h2 style="font-family: Inter, sans-serif; font-weight: 700; font-size: 0.95rem; color: #ffffff; letter-spacing: 0.06em; text-transform: uppercase; margin: 0;">HUD Keyboard Shortcuts</h2>
                 </div>
-                <button class="btn-close" onclick="(window as any).toggleKeyboardShortcutsModal()">&times;</button>
+                <button class="btn-close" id="btnCloseShortcuts">&times;</button>
             </header>
             <div style="width: 100%; display: grid; grid-template-columns: auto 1fr; gap: 12px 18px; text-align: left; font-size: 0.78rem; margin-bottom: 20px;">
                 <kbd class="hud-key">SPACE</kbd>
@@ -460,7 +460,7 @@
                 <div style="color: rgba(255,255,255,0.85); display: flex; align-items: center;">Display this Keyboard Help dashboard</div>
             </div>
             <div style="display: flex; justify-content: flex-end; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08);">
-                <button class="btn-outline" onclick="(window as any).toggleKeyboardShortcutsModal()" style="font-size: 0.78rem; padding: 7px 18px;">Dismiss Help</button>
+                <button class="btn-outline" id="btnDismissShortcuts" style="font-size: 0.78rem; padding: 7px 18px;">Dismiss Help</button>
             </div>
         </div>
     </div>
