@@ -163,10 +163,10 @@ function startHeaderClock(): void {
   if (!clockEl) return;
   function update(): void {
     const now = new Date();
-    clockEl.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}.${String(Math.floor(now.getMilliseconds() / 10)).padStart(2, '0')}`;
+    clockEl.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
   }
   update();
-  setInterval(update, 100);
+  setInterval(update, 1000);
 }
 
 
@@ -243,8 +243,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const leftPanel = document.querySelector('.left-overlay');
     const rightPanel = document.querySelector('.right-overlay');
     const updatePanelWidths = () => {
-      const leftWidth = leftPanel && !leftPanel.classList.contains('collapsed') ? (leftPanel as HTMLElement).offsetWidth : 0;
-      const rightWidth = rightPanel && !rightPanel.classList.contains('collapsed') ? (rightPanel as HTMLElement).offsetWidth : 0;
+      const leftWidth = leftPanel && !leftPanel.classList.contains('collapsed') ? (leftPanel as HTMLElement).offsetWidth + 16 : 0;
+      const rightWidth = rightPanel && !rightPanel.classList.contains('collapsed') ? (rightPanel as HTMLElement).offsetWidth + 16 : 0;
       document.documentElement.style.setProperty('--left-panel-width', `${leftWidth}px`);
       document.documentElement.style.setProperty('--right-panel-width', `${rightWidth}px`);
       resizeGlobe();

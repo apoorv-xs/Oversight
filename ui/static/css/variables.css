@@ -5,8 +5,8 @@
     --bg-surface-hover: rgba(10, 10, 10, 0.6);
 
     --text-primary: #ffffff;
-    --text-secondary: #888888; /* Slate-Gray */
-    --text-tertiary: #444444; /* Terminal-Gray */
+    --text-secondary: #a8b3c2; /* High-Contrast Slate */
+    --text-tertiary: #8d9bae; /* WCAG AA Muted Slate */
 
     --border-color: rgba(255, 255, 255, 0.04);
     --border-hover: rgba(255, 255, 255, 0.15);

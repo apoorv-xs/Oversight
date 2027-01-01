@@ -234,7 +234,11 @@ function applyTick(tick: TelemetryTick): void {
 
   const demoBtn = document.getElementById('btnToggleDemo');
   if (demoBtn) {
-    demoBtn.textContent = !isTauri ? 'WASM Demo' : tick.mode === 'DEMO' ? 'Demo Active' : 'Live Npcap';
+    if (!isTauri) {
+      demoBtn.style.display = 'none';
+    } else {
+      demoBtn.textContent = tick.mode === 'DEMO' ? 'Demo Active' : 'Live Npcap';
+    }
   }
 
   state.adaptive = {
@@ -317,6 +321,9 @@ function applyBrowserChrome(): void {
   const hideBtn = document.getElementById('btnHideToTray');
   if (hideBtn) hideBtn.style.display = 'none';
 
+  const demoBtn = document.getElementById('btnToggleDemo');
+  if (demoBtn) demoBtn.style.display = 'none';
+
   const soundBtn = document.getElementById('btnToggleSound');
   if (soundBtn && !audio.isEnabled) {
     soundBtn.title = 'Unmute Audio (muted by default in browser demo)';
@@ -327,7 +334,7 @@ function applyBrowserChrome(): void {
     badge.id = 'wasmDemoBadge';
     badge.type = 'button';
     badge.className = 'mode-pill demo';
-    badge.textContent = 'DEMO: SIMULATED TRAFFIC';
+    badge.textContent = 'DEMO: SIMULATED';
     badge.title = 'Runs the real 82 KB Rust WASM engine on simulated flows. Download the 3.8 MB Windows 11 app for live packet capture.';
     badge.onclick = () => {
       const pop = document.getElementById('demoInfoPopover');
@@ -453,9 +460,26 @@ export async function updateBackgroundStats(): Promise<void> {
     const snap = await invoke<TelemetryTick>('get_initial_state');
     state.isCapturing = snap.is_capturing;
     updateNpcapBanner(snap.capture_status);
+    const btnToggle = document.getElementById('btnToggleCapture');
+    if (btnToggle) {
+      btnToggle.textContent = snap.is_capturing ? 'Stop Engine' : 'Start Engine';
+      btnToggle.classList.toggle('is-active', snap.is_capturing);
+    }
+    const elEngine = document.getElementById('barEngineStatus');
+    if (elEngine) {
+      elEngine.textContent = !snap.is_capturing
+        ? 'ENGINE IDLE'
+        : snap.capture_status === 'live'
+          ? 'LIVE CAPTURE'
+          : 'DEMO FALLBACK';
+    }
     const liveBadge = document.getElementById('liveModeBadge');
     if (liveBadge) {
-      liveBadge.textContent = snap.capture_status === 'live' ? 'LIVE CAPTURE' : 'DEMO FALLBACK';
+      liveBadge.textContent = !snap.is_capturing
+        ? 'ENGINE IDLE'
+        : snap.capture_status === 'live'
+          ? 'LIVE CAPTURE'
+          : 'DEMO FALLBACK';
     }
     const elThresh = document.getElementById('barThreshold');
     if (elThresh) elThresh.textContent = snap.threshold.toFixed(4);

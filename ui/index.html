@@ -33,7 +33,7 @@
                 <div class="simulate-menu-wrap">
                     <button class="btn-outline" id="btnSimulateAttack" onclick="window.toggleSimulateMenu()" style="height: 28px; border-color: rgba(255, 42, 42, 0.5); color: var(--status-danger);"
                         title="Trigger simulated attack flows">
-                        Simulate Attack
+                        Attack
                     </button>
                     <div class="simulate-dropdown" id="simulateDropdown">
                         <button onclick="window.triggerSimulatedAttack('syn_scan')">SYN Scan</button>
@@ -42,34 +42,25 @@
                         <button onclick="window.triggerSimulatedAttack('p2p_sync')">P2P Sync</button>
                     </div>
                 </div>
-                <button class="btn-outline" id="btnToggleDemo" onclick="window.toggleDemoMode()" style="height: 28px; margin-right: 8px; border-color: rgba(0, 230, 118, 0.4); color: var(--status-safe);"
+                <button class="btn-outline" id="btnToggleDemo" onclick="window.toggleDemoMode()" style="height: 28px; border-color: rgba(0, 230, 118, 0.4); color: var(--status-safe);"
                     title="Toggle In-App Synthetic Traffic Simulator">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width: 12px; height: 12px; margin-right: 4px;">
-                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                    </svg>
-                    Demo Mode
+                    Demo
                 </button>
-                <button class="btn-outline" id="btnToggleTable" onclick="window.toggleConnectionsDrawer()" style="height: 28px; margin-right: 6px; border-color: rgba(94, 199, 192, 0.45); color: #5ec7c0;"
+                <button class="btn-outline" id="btnToggleTable" onclick="window.toggleConnectionsDrawer()" style="height: 28px; border-color: rgba(94, 199, 192, 0.45); color: #5ec7c0;"
                     title="Open searchable Connections & Alerts table">
                     Table
                 </button>
-                <button class="btn-outline" id="btnToggleEco" onclick="window.toggleEcoMode && window.toggleEcoMode()" style="height: 28px; margin-right: 6px;"
+                <button class="btn-outline" id="btnToggleEco" onclick="window.toggleEcoMode && window.toggleEcoMode()" style="height: 28px;"
                     title="Toggle 2D SVG Eco Mode to save GPU/battery">
                     2D Eco
                 </button>
-                <button class="btn-outline" id="btnHideToTray" onclick="window.hideToTray()" style="height: 28px; margin-right: 8px;"
+                <button class="btn-outline" id="btnHideToTray" onclick="window.hideToTray()" style="height: 28px;"
                     title="Destroy WebView and keep Rust monitor running in tray">
-                    Hide to Tray
+                    Tray
                 </button>
-                <button class="btn-outline" onclick="window.exportSecurityDossier()" style="height: 28px; margin-right: 8px;"
+                <button class="btn-outline" onclick="window.exportSecurityDossier()" style="height: 28px;"
                     title="Export Security Dossier">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-                        style="width: 12px; height: 12px;">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                        <polyline points="17 8 12 3 7 8" />
-                        <line x1="12" y1="2" x2="12" y2="15" />
-                    </svg>
-                    Export Dossier
+                    Export
                 </button>
 
                 <div class="header-clock-hud">

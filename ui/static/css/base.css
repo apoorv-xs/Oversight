@@ -178,9 +178,53 @@ body.audit-mode {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 0 10px;
-    font-size: 0.64rem;
-    letter-spacing: 0.05em;
+    padding: 0 9px;
+    font-size: 0.66rem;
+    letter-spacing: 0.04em;
+    min-height: 28px;
+    flex-shrink: 0;
+}
+
+.top-nav-overlay .nav-actions .btn-ghost {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 4px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.top-nav-overlay .header-clock-hud {
+    flex-shrink: 0;
+    padding: 0 6px;
+}
+
+.simulate-menu-wrap {
+    margin-right: 0 !important;
+    flex-shrink: 0;
+}
+
+/* Sprint 4D Readability & Hit-Target Floor */
+.bottom-stats-bar .bar-label,
+.bottom-stats-bar .bar-value,
+.stream-settings .stat-label,
+.matrix-line,
+.conn-sub,
+.conn-drivers,
+.tactical-matrix-table th,
+.tactical-matrix-table td {
+    font-size: max(10.5px, 0.66rem) !important;
+}
+
+.btn-mark-safe,
+.tbl-btn,
+.filter-btn,
+.conn-filter-chip,
+.al-chip button,
+.btn-close {
+    min-width: 26px;
+    min-height: 26px;
 }
 
 .top-nav-overlay .brand-sub {
