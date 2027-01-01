@@ -140,7 +140,8 @@ body.audit-mode {
     border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 6px;
     padding: 4px;
-    z-index: 9999;
+    z-index: 950;
+    pointer-events: auto;
     backdrop-filter: blur(12px);
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
 }
@@ -239,19 +240,34 @@ header.top-nav-overlay .mode-pill {
 }
 
 /* Sprint 5B Visual & Readability Polish */
+.stream-stats {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 8px;
+    align-items: stretch;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.stream-stats .stat-box.interactive {
+    min-width: 0;
+    margin-left: 0 !important;
+    padding: 6px 8px;
+    box-sizing: border-box;
+}
+
 #btnToggleCapture {
     white-space: nowrap;
-    padding: 4px 10px;
-    font-size: 0.72rem;
+    min-width: 0;
+    width: 100%;
+    padding: 4px 8px;
+    font-size: 0.70rem;
     align-self: stretch;
     height: auto;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-}
-
-.stream-stats {
-    align-items: stretch;
 }
 
 #btnRunScan {

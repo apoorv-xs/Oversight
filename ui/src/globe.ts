@@ -647,8 +647,9 @@ export function initGlobeViz(): void {
       scene.add(new THREE.Points(geo, mat));
     } catch { /* skip starfield if unavailable */ }
 
-    // Sync canvas immediately and whenever #globeViz resizes
+    // Sync canvas immediately and whenever #globeViz resizes, and center camera on HOME_NODE
     resizeGlobe();
+    state.globeWorld.pointOfView({ lat: state.userLat, lng: state.userLng, altitude: 1.9 }, 0);
     const ro = new ResizeObserver(() => resizeGlobe());
     ro.observe(globeContainer);
 
