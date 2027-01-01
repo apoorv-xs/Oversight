@@ -404,10 +404,11 @@ export function updateGlobeData(): void {
       const remoteLat = isOutbound ? a.endLat : a.startLat;
       const remoteLng = isOutbound ? a.endLng : a.startLng;
       const labelId = `${remoteLat.toFixed(1)}-${remoteLng.toFixed(1)}`;
-      // Skip duplicate label overlapping HOME_NODE coordinates
+      // Skip separate "Local Host" text label within ~3 degrees of HOME_NODE (keep pulsing ring)
       if (labelId === homeKey) return;
       const txt = a.srcCity || 'Remote Node';
-      if (txt.toLowerCase() === 'local host' && Math.abs(remoteLat - state.userLat) < 1.5 && Math.abs(remoteLng - state.userLng) < 1.5) return;
+      const nearHome = Math.abs(remoteLat - state.userLat) < 3.0 && Math.abs(remoteLng - state.userLng) < 3.0;
+      if (txt.toLowerCase() === 'local host' && nearHome) return;
       if (!uniqueLabels.has(labelId)) {
         uniqueLabels.set(labelId, {
           lat: remoteLat,

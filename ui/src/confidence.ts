@@ -70,7 +70,7 @@ export class ConfidenceCurve {
     const h = this.cssHeight;
     const padL = 8;
     const padR = 8;
-    const padTop = 22;
+    const padTop = 36;
     const padBottom = 22;
     const plotW = Math.max(10, w - padL - padR);
     const plotH = Math.max(10, h - padTop - padBottom);
@@ -118,12 +118,9 @@ export class ConfidenceCurve {
     ctx.textAlign = 'left';
     ctx.fillText(`n=${n} | med ${med.toFixed(3)} | p95 ${p95.toFixed(3)}`, padL, 12);
 
-    // Adaptive Gaussian KDE over plotW
+    // Sharp adaptive Gaussian KDE so small sample counts show distinct normal/anomaly peaks
     const bins = 64;
-    const mean = sorted.reduce((a, b) => a + b, 0) / n;
-    const variance = sorted.reduce((a, b) => a + (b - mean) ** 2, 0) / n;
-    const std = Math.sqrt(variance);
-    const bw = Math.max(xMax * 0.045, 1.06 * std * Math.pow(n, -0.2));
+    const bw = Math.max(xMax * 0.045, 0.006);
 
     const ys = new Array<number>(bins + 1).fill(0);
     let yMax = 0;
@@ -193,7 +190,7 @@ export class ConfidenceCurve {
     ctx.fillStyle = '#f59e0b';
     ctx.font = '10px Inter, sans-serif';
     ctx.textAlign = threshX > w * 0.7 ? 'right' : 'left';
-    ctx.fillText(`T=${thresh.toFixed(3)}`, threshX + (threshX > w * 0.7 ? -4 : 4), padTop + 10);
+    ctx.fillText(`T=${thresh.toFixed(3)}`, threshX + (threshX > w * 0.7 ? -4 : 4), padTop - 8);
 
     // X-axis labels
     ctx.fillStyle = 'rgba(168, 179, 194, 0.85)';

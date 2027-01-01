@@ -2,7 +2,7 @@
 
 import { state } from '../state';
 import { getWasmFlowTimeoutSeconds } from '../api';
-import { checkIsLocalIp, checkIsLocalConnection, escapeHtml, formatBytes } from '../utils';
+import { checkIsLocalIp, checkIsLocalConnection, isProtectedLocalIp, escapeHtml, formatBytes } from '../utils';
 import type { FlowEntry, StreamEvent } from '../types';
 import { isFlowSelected, isStreamEventSelected } from './core';
 
@@ -40,11 +40,17 @@ export function renderStreamList(): void {
     const isUserLaptop = (_eventOrFlow: any): boolean => false;
 
     const leftAnomalies = document.getElementById('aiAnomalies');
+    const barAnomEl = document.getElementById('barAnomalies');
+    const barBlEl = document.getElementById('barBlocklist');
+    const activeAnoms = state.streamEvents.filter(e => e.isAnomaly && !e.isSafe && !isUserLaptop(e));
+    const blCount = activeAnoms.filter(e => e.stage === 'Stage 1' || e.is_blocklist).length;
+    const aiCount = activeAnoms.length - blCount;
     if (leftAnomalies) {
-      const c = state.streamEvents.filter(e => e.isAnomaly && !e.isSafe && !isUserLaptop(e)).length;
-      leftAnomalies.innerText = String(c);
-      leftAnomalies.style.color = c > 0 ? 'var(--status-danger)' : 'var(--text-secondary)';
+      leftAnomalies.innerText = String(activeAnoms.length);
+      leftAnomalies.style.color = activeAnoms.length > 0 ? 'var(--status-danger)' : 'var(--text-secondary)';
     }
+    if (barAnomEl) barAnomEl.innerText = String(aiCount);
+    if (barBlEl) barBlEl.innerText = String(blCount);
 
     const leftSafeFlows = document.getElementById('aiSafeFlows');
     if (leftSafeFlows) {
@@ -194,7 +200,10 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
       const safeDst = escapeHtml(event.dst);
       const safePort = Number(event.dport) || 0;
       const explainBtn = `<button class="btn-outline" data-ev-explain="${safeId}" style="font-size:0.66rem;padding:1px 5px;margin-right:3px;border-color:rgba(255,179,0,0.4);color:var(--status-warn);">EXPLAIN</button>`;
-      const blockBtn = `<button class="btn-outline" data-ev-block="${safeDst}" style="font-size:0.66rem;padding:1px 4px;margin-right:3px;border-color:rgba(255,42,42,0.5);color:var(--status-danger);">BLOCK 30M</button>`;
+      const dstProtected = isProtectedLocalIp(event.dst);
+      const blockBtn = dstProtected
+        ? `<button class="btn-outline" disabled title="Protected local/LAN IP" style="font-size:0.66rem;padding:1px 4px;margin-right:3px;border-color:rgba(255,42,42,0.25);color:var(--status-danger);opacity:0.35;cursor:not-allowed;">BLOCK 30M</button>`
+        : `<button class="btn-outline" data-ev-block="${safeDst}" style="font-size:0.66rem;padding:1px 4px;margin-right:3px;border-color:rgba(255,42,42,0.5);color:var(--status-danger);">BLOCK 30M</button>`;
       const actionBtn = `<button class="btn-mark-safe" data-ev-normal="${safeId}" data-ev-src="${safeSrc}" data-ev-dst="${safeDst}" data-ev-port="${safePort}" style="font-size:0.66rem;padding:1px 4px;">MARK NORMAL</button>`;
       detailsLine = `<div class="matrix-line" style="margin-top:2px;"><span>${lossStr}</span><div>${explainBtn}${blockBtn}${actionBtn}</div></div>`;
     }

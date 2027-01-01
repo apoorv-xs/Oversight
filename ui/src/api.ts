@@ -228,10 +228,6 @@ function applyTick(tick: TelemetryTick): void {
   if (elPackets) elPackets.textContent = tick.total_packets.toLocaleString();
   const elFlows = document.getElementById('barFlows');
   if (elFlows) elFlows.textContent = String(tick.active_flows);
-  const elAnom = document.getElementById('barAnomalies');
-  if (elAnom) elAnom.textContent = String(tick.ai_anomalies);
-  const elBl = document.getElementById('barBlocklist');
-  if (elBl) elBl.textContent = String(tick.blocklist_hits);
   const elThresh = document.getElementById('barThreshold');
   if (elThresh) elThresh.textContent = tick.threshold.toFixed(4);
   const elBase = document.getElementById('barBaseline');
