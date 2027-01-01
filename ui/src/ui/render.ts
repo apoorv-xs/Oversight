@@ -73,46 +73,41 @@ export function renderStreamList(): void {
       renderAnomalyView(anomalyListEl, isUserLaptop);
     }
 
-    // Top users aggregation
+    // Top processes aggregation (strictly deduped by process_name)
     const userStats: Record<string, any> = {};
     if (state.upperLeftFilter === 'SAFE') {
       for (const item of state.whitelist) {
         if (isUserLaptop(item)) continue;
-        if (!userStats[item.src]) {
-          const match = state.streamEvents.find(e => e.src === item.src && e.src_host);
-          userStats[item.src] = { src: item.src, host: match ? match.src_host : item.src, packets: 0, anomalies: 0, maxLoss: 0, isSecured: true };
+        const procKey = String(item.src || 'unknown').toLowerCase();
+        if (!userStats[procKey]) {
+          userStats[procKey] = { src: item.src, host: item.src, packets: 0, anomalies: 0, maxLoss: 0, isSecured: true };
         }
-        userStats[item.src].packets += 1;
+        userStats[procKey].packets += 1;
       }
     } else {
       for (const ev of state.streamEvents) {
         if (isUserLaptop(ev)) continue;
-        if (!userStats[ev.src]) {
-          userStats[ev.src] = { src: ev.src, host: ev.src_host && ev.src_host !== ev.src ? ev.src_host : ev.src, packets: 0, anomalies: 0, maxLoss: 0 };
+        const label = ev.process_name || (ev.src_host && ev.src_host !== ev.src ? ev.src_host : ev.src);
+        const procKey = String(label || 'unknown').toLowerCase();
+        if (!userStats[procKey]) {
+          userStats[procKey] = { src: ev.src, host: label, packets: 0, anomalies: 0, maxLoss: 0 };
         }
-        userStats[ev.src].packets++;
-        if (ev.isAnomaly && !ev.isSafe) userStats[ev.src].anomalies++;
-        if (ev.reconstruction_error && ev.reconstruction_error > userStats[ev.src].maxLoss) {
-          userStats[ev.src].maxLoss = ev.reconstruction_error;
+        userStats[procKey].packets++;
+        if (ev.isAnomaly && !ev.isSafe) userStats[procKey].anomalies++;
+        if (ev.reconstruction_error && ev.reconstruction_error > userStats[procKey].maxLoss) {
+          userStats[procKey].maxLoss = ev.reconstruction_error;
         }
       }
     }
 
     let filteredUsers = Object.values(userStats).sort((a, b) => {
-      const isLocalA = checkIsLocalIp(a.src);
-      const isLocalB = checkIsLocalIp(b.src);
-      const hasAnomalyA = a.anomalies > 0;
-      const hasAnomalyB = b.anomalies > 0;
-      const groupA = hasAnomalyA ? (isLocalA ? 1 : 0) : (isLocalA ? 3 : 2);
-      const groupB = hasAnomalyB ? (isLocalB ? 1 : 0) : (isLocalB ? 3 : 2);
-      if (groupA !== groupB) return groupA - groupB;
       if (b.anomalies !== a.anomalies) return b.anomalies - a.anomalies;
       return b.packets - a.packets;
     }).slice(0, 25);
 
     let rowsHtml = '';
     if (filteredUsers.length === 0) {
-      rowsHtml = `<tr><td colspan="4" style="text-align:center;color:var(--text-tertiary);font-family:'Courier New',monospace;font-size:0.62rem;padding:15px 0;letter-spacing:0.5px;">NO ACTIVE USERS IN CURRENT STATE</td></tr>`;
+      rowsHtml = `<tr><td colspan="4" style="text-align:center;color:var(--text-tertiary);font-family:'Courier New',monospace;font-size:0.62rem;padding:15px 0;letter-spacing:0.5px;">NO ACTIVE PROCESSES</td></tr>`;
     } else {
       rowsHtml = filteredUsers.map(u => {
         const isThreat = u.anomalies > 0;
@@ -131,7 +126,7 @@ export function renderStreamList(): void {
     }
 
     if (filteredUsers.length > 0) {
-      listEl.innerHTML = `<table class="tactical-matrix-table"><thead><tr><th>User</th><th style="text-align:right;">Pkts</th><th style="text-align:right;">Anom</th><th>Risk</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+      listEl.innerHTML = `<table class="tactical-matrix-table"><thead><tr><th>Process</th><th style="text-align:right;">Pkts</th><th style="text-align:right;">Anom</th><th>Risk</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
       listEl.querySelectorAll<HTMLTableRowElement>('tr[data-lock-src]').forEach(tr => {
         tr.addEventListener('click', () => (window as any).toggleLockOn?.(tr.dataset.lockSrc || ''));
       });

@@ -260,12 +260,36 @@ function applyTick(tick: TelemetryTick): void {
     undoBtn.title = tick.undo_depth === 0 ? 'Nothing to undo yet' : `Undo last model update (${tick.undo_depth} available)`;
   }
 
-  const demoBtn = document.getElementById('btnToggleDemo');
+  const demoBtn = document.getElementById('btnToggleDemo') as HTMLButtonElement | null;
   if (demoBtn) {
     if (!isTauri) {
       demoBtn.style.display = 'none';
     } else {
-      demoBtn.textContent = tick.mode === 'DEMO' ? 'Demo Active' : 'Live Npcap';
+      const canLive = tick.capture_status === 'live';
+      if (tick.mode === 'DEMO') {
+        demoBtn.textContent = 'Switch to Live';
+        demoBtn.disabled = !canLive;
+        demoBtn.title = canLive
+          ? 'Switch to live Npcap capture'
+          : 'Live capture requires Npcap and Administrator privileges';
+      } else {
+        demoBtn.textContent = 'Switch to Demo';
+        demoBtn.disabled = false;
+        demoBtn.title = 'Switch to simulated Demo Mode traffic';
+      }
+    }
+  }
+  const liveBadge = document.getElementById('liveModeBadge');
+  if (liveBadge && isTauri) {
+    if (!tick.is_capturing) {
+      liveBadge.textContent = 'ENGINE PAUSED';
+      liveBadge.className = 'mode-pill';
+    } else if (tick.mode === 'LIVE' && tick.capture_status === 'live') {
+      liveBadge.textContent = 'LIVE CAPTURE';
+      liveBadge.className = 'mode-pill live';
+    } else {
+      liveBadge.textContent = 'DEMO MODE';
+      liveBadge.className = 'mode-pill demo';
     }
   }
 
@@ -513,11 +537,31 @@ export async function updateBackgroundStats(): Promise<void> {
     }
     const liveBadge = document.getElementById('liveModeBadge');
     if (liveBadge) {
-      liveBadge.textContent = !snap.is_capturing
-        ? 'ENGINE IDLE'
-        : snap.capture_status === 'live'
-          ? 'LIVE CAPTURE'
-          : 'DEMO FALLBACK';
+      if (!snap.is_capturing) {
+        liveBadge.textContent = 'ENGINE PAUSED';
+        liveBadge.className = 'mode-pill';
+      } else if (snap.mode === 'LIVE' && snap.capture_status === 'live') {
+        liveBadge.textContent = 'LIVE CAPTURE';
+        liveBadge.className = 'mode-pill live';
+      } else {
+        liveBadge.textContent = 'DEMO MODE';
+        liveBadge.className = 'mode-pill demo';
+      }
+    }
+    const demoBtn = document.getElementById('btnToggleDemo') as HTMLButtonElement | null;
+    if (demoBtn) {
+      const canLive = snap.capture_status === 'live';
+      if (snap.mode === 'DEMO') {
+        demoBtn.textContent = 'Switch to Live';
+        demoBtn.disabled = !canLive;
+        demoBtn.title = canLive
+          ? 'Switch to live Npcap capture'
+          : 'Live capture requires Npcap and Administrator privileges';
+      } else {
+        demoBtn.textContent = 'Switch to Demo';
+        demoBtn.disabled = false;
+        demoBtn.title = 'Switch to simulated Demo Mode traffic';
+      }
     }
     const elThresh = document.getElementById('barThreshold');
     if (elThresh) elThresh.textContent = snap.threshold.toFixed(4);

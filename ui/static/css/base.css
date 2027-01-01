@@ -243,6 +243,15 @@ header.top-nav-overlay .mode-pill {
     white-space: nowrap;
     padding: 4px 10px;
     font-size: 0.72rem;
+    align-self: stretch;
+    height: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.stream-stats {
+    align-items: stretch;
 }
 
 #btnRunScan {

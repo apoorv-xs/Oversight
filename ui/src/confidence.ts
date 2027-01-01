@@ -1,23 +1,17 @@
-import { state } from './state';
-
-interface Particle {
-  x: number;
-  y: number;
-  vy: number;
-  jitterY: number;
+interface MseSample {
+  loss: number;
   isAnomaly: boolean;
-  isAmbient: boolean;
-  alpha: number;
-  hasLanded: boolean;
-  driftPhase: number;
 }
+
+const MAX_SAMPLES = 200;
+const MIN_KDE_SAMPLES = 5;
 
 export class ConfidenceCurve {
   private canvas: HTMLCanvasElement | null;
   private ctx: CanvasRenderingContext2D | null = null;
-  particles: Particle[] = [];
-  private isAnimating = false;
-  private animationFrameId: number | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private samples: MseSample[] = [];
+  private currentThreshold = 0.0497;
   private cssWidth = 0;
   private cssHeight = 0;
 
@@ -27,193 +21,188 @@ export class ConfidenceCurve {
     this.ctx = this.canvas.getContext('2d');
 
     this.resize();
-    this.resizeObserver = new ResizeObserver(() => {
-      this.resize();
-    });
-    this.resizeObserver.observe(this.canvas.parentElement!);
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        this.stop();
-      } else {
-        this.start();
-      }
-    });
-
-    this.start();
+    if (this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas.parentElement);
+    }
+    this.draw();
   }
 
   private resize(): void {
-    if (!this.canvas) return;
+    if (!this.canvas || !this.ctx) return;
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     if (w === 0 || h === 0) return;
 
-    const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = w * dpr;
-    this.canvas.height = h * dpr;
-    this.ctx!.scale(dpr, dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     this.cssWidth = w;
     this.cssHeight = h;
-  }
-
-  start(): void {
-    if (this.isAnimating) return;
-    this.isAnimating = true;
-    if (this.animationFrameId !== null) {
-      cancelAnimationFrame(this.animationFrameId);
-    }
-    this.render();
-  }
-
-  stop(): void {
-    this.isAnimating = false;
-    if (this.animationFrameId !== null) {
-      cancelAnimationFrame(this.animationFrameId);
-      this.animationFrameId = null;
-    }
+    this.draw();
   }
 
   addPacket(loss: number, threshold: number, isAnomaly: boolean): void {
-    if (!this.canvas || !state.isCapturing) return;
-
-    const w = this.cssWidth;
-    const h = this.cssHeight;
-
-    const safeThreshold = threshold || 0.03;
-    let targetX = (loss / safeThreshold) * (w * 0.6);
-    targetX = Math.max(5, Math.min(targetX, w - 5));
-
-    const jitterY = (Math.random() - 0.5) * 8;
-
-    this.particles.push({
-      x: targetX,
-      y: 0,
-      jitterY,
-      isAnomaly,
-      isAmbient: false,
-      alpha: 1.0,
-      vy: 2.2 + Math.random() * 1.8,
-      hasLanded: false,
-      driftPhase: Math.random() * Math.PI * 2,
-    });
+    if (!Number.isFinite(loss) || loss < 0) return;
+    if (Number.isFinite(threshold) && threshold > 0) {
+      this.currentThreshold = threshold;
+    }
+    this.samples.push({ loss, isAnomaly });
+    if (this.samples.length > MAX_SAMPLES) {
+      this.samples.shift();
+    }
+    (window as any).__OVERSIGHT_MSE_SAMPLES__ = this.samples.length;
+    this.draw();
   }
 
-  private render(): void {
-    if (!this.isAnimating || !this.ctx) return;
+  private quantile(sorted: number[], q: number): number {
+    if (sorted.length === 0) return 0;
+    const pos = Math.min(sorted.length - 1, Math.max(0, Math.floor(q * (sorted.length - 1))));
+    return sorted[pos];
+  }
 
+  private draw(): void {
+    if (!this.ctx || this.cssWidth <= 0 || this.cssHeight <= 0) return;
+    const ctx = this.ctx;
     const w = this.cssWidth;
     const h = this.cssHeight;
+    const padL = 8;
+    const padR = 8;
+    const padTop = 22;
+    const padBottom = 22;
+    const plotW = Math.max(10, w - padL - padR);
+    const plotH = Math.max(10, h - padTop - padBottom);
+    const baseY = padTop + plotH;
 
-    this.ctx.clearRect(0, 0, w, h);
+    ctx.clearRect(0, 0, w, h);
 
-    const t = Date.now() * 0.001;
-    const waveMu = w * 0.25 + Math.sin(t * 0.8) * (w * 0.015) + Math.cos(t * 0.3) * (w * 0.008);
-    const waveAmp = h * 0.82 + Math.sin(t * 1.2) * (h * 0.02) + Math.cos(t * 0.5) * (h * 0.01);
-    const sigma = w * 0.14 + Math.sin(t * 0.6) * (w * 0.006);
+    const n = this.samples.length;
+    const thresh = Math.max(0.005, this.currentThreshold);
 
-    // Spawn ambient particles
-    if (state.isCapturing && Math.random() < 0.035) {
-      const loss = Math.random() * 0.017;
-      const safeThreshold = 0.03;
-      let targetX = (loss / safeThreshold) * (w * 0.6);
-      targetX = Math.max(5, Math.min(targetX, w - 5));
-      const jitterY = (Math.random() - 0.5) * 8;
+    // Subtle baseline axis
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, baseY);
+    ctx.lineTo(padL + plotW, baseY);
+    ctx.stroke();
 
-      this.particles.push({
-        x: targetX,
-        y: 0,
-        vy: 0.8 + Math.random() * 1.0,
-        jitterY,
-        isAnomaly: false,
-        isAmbient: true,
-        alpha: 0.32 + Math.random() * 0.25,
-        hasLanded: false,
-        driftPhase: Math.random() * Math.PI * 2,
-      });
+    if (n < MIN_KDE_SAMPLES) {
+      // Honest warming state: zero fake bell curve before real samples arrive
+      ctx.fillStyle = 'rgba(168, 179, 194, 0.9)';
+      ctx.font = '10.5px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Collecting MSE samples: ${n}/${MIN_KDE_SAMPLES}`, w / 2, padTop + plotH * 0.45);
+      ctx.textAlign = 'left';
+
+      const maxWarm = thresh * 2.5;
+      for (const s of this.samples) {
+        const x = padL + Math.min(1, s.loss / maxWarm) * plotW;
+        ctx.fillStyle = s.isAnomaly ? '#ef4444' : '#00e676';
+        ctx.fillRect(x - 1.5, baseY - 10, 3, 10);
+      }
+      return;
     }
 
-    // Bell curve
-    this.ctx.beginPath();
-    this.ctx.moveTo(0, h);
-    for (let x = 0; x <= w; x += 6) {
-      const y = h - (waveAmp * Math.exp(-Math.pow(x - waveMu, 2) / (2 * Math.pow(sigma, 2))));
-      this.ctx.lineTo(x, y);
+    const sorted = this.samples.map((s) => s.loss).sort((a, b) => a - b);
+    const med = this.quantile(sorted, 0.5);
+    const p95 = this.quantile(sorted, 0.95);
+    const p99 = this.quantile(sorted, 0.99);
+    const xMax = Math.max(thresh * 2.5, p99 * 1.1, 0.05);
+
+    // Live stats line
+    ctx.fillStyle = 'rgba(168, 179, 194, 0.9)';
+    ctx.font = '10px "Courier New", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`n=${n} | med ${med.toFixed(3)} | p95 ${p95.toFixed(3)}`, padL, 12);
+
+    // Adaptive Gaussian KDE over plotW
+    const bins = 64;
+    const mean = sorted.reduce((a, b) => a + b, 0) / n;
+    const variance = sorted.reduce((a, b) => a + (b - mean) ** 2, 0) / n;
+    const std = Math.sqrt(variance);
+    const bw = Math.max(xMax * 0.045, 1.06 * std * Math.pow(n, -0.2));
+
+    const ys = new Array<number>(bins + 1).fill(0);
+    let yMax = 0;
+    for (let i = 0; i <= bins; i++) {
+      const xv = (i / bins) * xMax;
+      let sum = 0;
+      for (let j = 0; j < n; j++) {
+        const u = (xv - this.samples[j].loss) / bw;
+        sum += Math.exp(-0.5 * u * u);
+      }
+      const density = sum / (n * bw);
+      ys[i] = density;
+      if (density > yMax) yMax = density;
     }
-    this.ctx.lineTo(w, h);
-    this.ctx.closePath();
+    const normY = yMax > 0 ? yMax : 1;
 
-    const gradient = this.ctx.createLinearGradient(0, 0, w, 0);
-    gradient.addColorStop(0, 'rgba(0, 230, 118, 0.22)');
-    gradient.addColorStop(0.45, 'rgba(0, 230, 118, 0.04)');
-    gradient.addColorStop(0.6, 'rgba(255, 179, 0, 0.08)');
-    gradient.addColorStop(0.85, 'rgba(255, 42, 42, 0.25)');
-    this.ctx.fillStyle = gradient;
-    this.ctx.fill();
+    // Filled KDE curve
+    ctx.beginPath();
+    ctx.moveTo(padL, baseY);
+    for (let i = 0; i <= bins; i++) {
+      const x = padL + (i / bins) * plotW;
+      const y = baseY - (ys[i] / normY) * (plotH - 6);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(padL + plotW, baseY);
+    ctx.closePath();
 
-    this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-    this.ctx.lineWidth = 1.2;
-    this.ctx.stroke();
+    const grad = ctx.createLinearGradient(padL, 0, padL + plotW, 0);
+    const threshFrac = Math.min(0.95, Math.max(0.05, thresh / xMax));
+    grad.addColorStop(0, 'rgba(0, 230, 118, 0.28)');
+    grad.addColorStop(Math.max(0, threshFrac - 0.05), 'rgba(0, 230, 118, 0.10)');
+    grad.addColorStop(threshFrac, 'rgba(245, 158, 11, 0.20)');
+    grad.addColorStop(1, 'rgba(239, 68, 68, 0.34)');
+    ctx.fillStyle = grad;
+    ctx.fill();
 
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i <= bins; i++) {
+      const x = padL + (i / bins) * plotW;
+      const y = baseY - (ys[i] / normY) * (plotH - 6);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
 
-    // Threshold line
-    const threshX = w * 0.6;
-    this.ctx.beginPath();
-    this.ctx.moveTo(threshX, 0);
-    this.ctx.lineTo(threshX, h);
-    this.ctx.strokeStyle = 'rgba(255, 179, 0, 0.45)';
-    this.ctx.setLineDash([4, 4]);
-    this.ctx.stroke();
-    this.ctx.setLineDash([]);
-
-    this.ctx.fillStyle = 'rgba(255, 179, 0, 0.7)';
-    this.ctx.font = '8px "Inter", sans-serif';
-    this.ctx.fillText('THRESHOLD', threshX + 6, 12);
-
-    // Particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      const curveY = h - (waveAmp * Math.exp(-Math.pow(p.x - waveMu, 2) / (2 * Math.pow(sigma, 2)))) + p.jitterY;
-
-      if (!p.hasLanded) {
-        p.y += p.vy;
-        p.x += Math.sin(p.y * 0.06 + p.driftPhase) * 0.25;
-        p.x = Math.max(2, Math.min(p.x, w - 2));
-        if (p.y >= curveY) {
-          p.y = curveY;
-          p.hasLanded = true;
-        }
-      } else {
-        p.y = curveY;
-        p.alpha -= p.isAmbient ? 0.0025 : 0.007;
-      }
-
-      if (p.alpha <= 0 || p.y > h + 10) {
-        this.particles.splice(i, 1);
-        continue;
-      }
-
-      this.ctx.beginPath();
-      const radius = p.isAmbient
-        ? (p.isAnomaly ? 2.2 : 1.6)
-        : (p.isAnomaly ? (p.hasLanded ? 3.5 : 4.5) : (p.hasLanded ? 2.0 : 3.0));
-      this.ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
-
-      if (p.isAnomaly) {
-        this.ctx.fillStyle = `rgba(255, 42, 42, ${p.alpha})`;
-        this.ctx.shadowBlur = p.isAmbient ? 4 : (p.hasLanded ? 6 : 12);
-        this.ctx.shadowColor = '#ff2a2a';
-      } else {
-        this.ctx.fillStyle = `rgba(0, 230, 118, ${p.alpha})`;
-        this.ctx.shadowBlur = p.isAmbient ? 3 : (p.hasLanded ? 4 : 8);
-        this.ctx.shadowColor = '#00e676';
-      }
-      this.ctx.fill();
-      this.ctx.shadowBlur = 0;
+    // Recent sample ticks along X-axis
+    const tail = this.samples.slice(-30);
+    for (const s of tail) {
+      const x = padL + Math.min(1, s.loss / xMax) * plotW;
+      ctx.fillStyle = s.isAnomaly ? 'rgba(239, 68, 68, 0.85)' : 'rgba(0, 230, 118, 0.65)';
+      ctx.fillRect(x - 1, baseY - 5, 2, 5);
     }
 
-    this.animationFrameId = requestAnimationFrame(() => this.render());
+    // Threshold marker
+    const threshX = padL + Math.min(1, thresh / xMax) * plotW;
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.78)';
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(threshX, padTop);
+    ctx.lineTo(threshX, baseY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.font = '10px Inter, sans-serif';
+    ctx.textAlign = threshX > w * 0.7 ? 'right' : 'left';
+    ctx.fillText(`T=${thresh.toFixed(3)}`, threshX + (threshX > w * 0.7 ? -4 : 4), padTop + 10);
+
+    // X-axis labels
+    ctx.fillStyle = 'rgba(168, 179, 194, 0.85)';
+    ctx.font = '9.5px "Courier New", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('0.00', padL, h - 5);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${xMax.toFixed(2)}`, padL + plotW, h - 5);
+    ctx.textAlign = 'left';
   }
 }
 
