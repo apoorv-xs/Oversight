@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-win64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.132 --locked
+
+      - name: Build WASM engine
+        run: |
+          cargo build --target wasm32-unknown-unknown --release -p oversight-wasm
+          New-Item -ItemType Directory -Force "ui/src/wasm" | Out-Null
+          wasm-bindgen --target web --out-dir ui/src/wasm target/wasm32-unknown-unknown/release/oversight_wasm.wasm
+
+      - name: Build frontend UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Build native Windows release binary
+        run: cargo build --release -p oversight-tauri
+
+      - name: Package Win64 zip and SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $stage = "release_stage"
+          $zip = "OVERSIGHT-$tag-win64.zip"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item "target/release/oversight-tauri.exe" "$stage/" -Force
+          if (Test-Path "target/release/WebView2Loader.dll") {
+            Copy-Item "target/release/WebView2Loader.dll" "$stage/" -Force
+          }
+          Copy-Item "LICENSE", "THIRD_PARTY_NOTICES.md", "README.md" "$stage/" -Force
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -CompressionLevel Optimal
+          $zipHash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          $exeHash = (Get-FileHash -Algorithm SHA256 "target/release/oversight-tauri.exe").Hash.ToLower()
+          "$zipHash  $zip`n$exeHash  oversight-tauri.exe`n" | Set-Content -Path "SHA256SUMS.txt" -NoNewline -Encoding UTF8
+
+      - name: Attach SLSA build provenance attestation
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            OVERSIGHT-${{ github.ref_name }}-win64.zip
+            target/release/oversight-tauri.exe
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            OVERSIGHT-${{ github.ref_name }}-win64.zip
+            SHA256SUMS.txt

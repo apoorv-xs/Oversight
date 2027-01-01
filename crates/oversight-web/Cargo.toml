@@ -1,0 +1,11 @@
+[package]
+name = "oversight-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+oversight-core = { path = "../oversight-core" }
