@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Least-privilege capability for OVERSIGHT v2 main window","local":true,"windows":["main"],"permissions":["core:event:default","core:window:allow-show","core:window:allow-hide","core:window:allow-set-focus","core:window:allow-destroy","core:window:allow-close"],"platforms":["windows"]}}
