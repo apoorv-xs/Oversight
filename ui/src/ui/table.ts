@@ -1,6 +1,8 @@
 /* Searchable Connections & Alerts Table + Model/Firewall Safety Drawer */
 
 import { state } from '../state';
+import { isValidIpOrCidr } from '../utils';
+import { showSystemToast } from './notifications';
 import {
   isTauri,
   retrainNormalFlow,
@@ -128,54 +130,133 @@ export function renderTableView(): void {
   if (countEl) countEl.textContent = `${list.length} / ${rows.length} rows`;
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="conn-empty">No matching connections recorded yet.</td></tr>`;
+    tbody.innerHTML = '';
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'conn-empty';
+    td.textContent = 'No matching connections recorded yet.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
     return;
   }
 
-  tbody.innerHTML = list
-    .slice(0, 200)
-    .map((r) => {
-      const cls = r.is_allowlisted ? 'row-allow' : r.is_anomaly ? 'row-alert' : '';
-      const drivers = formatDrivers(r.top_drivers);
-      const loc = r.country ? `${r.city}, ${r.country}` : r.city;
-      const safeSrc = r.src.replace(/'/g, '');
-      const safeDst = r.dst.replace(/'/g, '');
-      const safeProc = r.process_name.replace(/'/g, '');
-      return `<tr class="${cls}">
-        <td><span class="proc-badge">${r.process_name}</span></td>
-        <td><div class="conn-dst">${r.dst}</div><div class="conn-sub">${loc}</div></td>
-        <td>${r.dport}/${protoLabel(r.proto)}</td>
-        <td><div class="conn-mse">${r.mse.toFixed(4)} <span class="conn-stage">${r.stage}</span></div><div class="conn-drivers">${drivers}</div></td>
-        <td style="text-align:right;">${r.hit_count}</td>
-        <td class="conn-actions">
-          <button class="tbl-btn ok" onclick="window.retrainNormalFlow('${safeSrc}','${safeDst}',${r.dport})">Mark Normal</button>
-          <button class="tbl-btn" onclick="window.quickAllowlist('${safeProc}','${safeDst}')">Allowlist</button>
-          <button class="tbl-btn danger" onclick="window.blockIp30m('${safeDst}')">Block 30m</button>
-        </td>
-      </tr>`;
-    })
-    .join('');
+  const frag = document.createDocumentFragment();
+  for (const r of list.slice(0, 200)) {
+    const tr = document.createElement('tr');
+    const cls = r.is_allowlisted ? 'row-allow' : r.is_anomaly ? 'row-alert' : '';
+    if (cls) tr.className = cls;
+
+    const drivers = formatDrivers(r.top_drivers);
+    const loc = r.country ? `${r.city}, ${r.country}` : r.city;
+
+    const tdProc = document.createElement('td');
+    const procBadge = document.createElement('span');
+    procBadge.className = 'proc-badge';
+    procBadge.textContent = r.process_name;
+    tdProc.appendChild(procBadge);
+
+    const tdDst = document.createElement('td');
+    const dstDiv = document.createElement('div');
+    dstDiv.className = 'conn-dst';
+    dstDiv.textContent = r.dst;
+    const subDiv = document.createElement('div');
+    subDiv.className = 'conn-sub';
+    subDiv.textContent = loc;
+    tdDst.appendChild(dstDiv);
+    tdDst.appendChild(subDiv);
+
+    const tdPort = document.createElement('td');
+    tdPort.textContent = `${r.dport}/${protoLabel(r.proto)}`;
+
+    const tdMse = document.createElement('td');
+    const mseDiv = document.createElement('div');
+    mseDiv.className = 'conn-mse';
+    mseDiv.textContent = `${r.mse.toFixed(4)} `;
+    const stageSpan = document.createElement('span');
+    stageSpan.className = 'conn-stage';
+    stageSpan.textContent = r.stage;
+    mseDiv.appendChild(stageSpan);
+    const drvDiv = document.createElement('div');
+    drvDiv.className = 'conn-drivers';
+    drvDiv.textContent = drivers;
+    tdMse.appendChild(mseDiv);
+    tdMse.appendChild(drvDiv);
+
+    const tdHits = document.createElement('td');
+    tdHits.style.textAlign = 'right';
+    tdHits.textContent = String(r.hit_count);
+
+    const tdAct = document.createElement('td');
+    tdAct.className = 'conn-actions';
+
+    const btnNormal = document.createElement('button');
+    btnNormal.className = 'tbl-btn ok';
+    btnNormal.textContent = 'Mark Normal';
+    btnNormal.addEventListener('click', () => retrainNormalFlow(r.src, r.dst, r.dport));
+
+    const btnAllow = document.createElement('button');
+    btnAllow.className = 'tbl-btn';
+    btnAllow.textContent = 'Allowlist';
+    btnAllow.addEventListener('click', () => (window as any).quickAllowlist(r.process_name, r.dst));
+
+    const btnBlock = document.createElement('button');
+    btnBlock.className = 'tbl-btn danger';
+    btnBlock.textContent = 'Block 30m';
+    btnBlock.addEventListener('click', () => blockIp30m(r.dst));
+
+    tdAct.appendChild(btnNormal);
+    tdAct.appendChild(btnAllow);
+    tdAct.appendChild(btnBlock);
+
+    tr.appendChild(tdProc);
+    tr.appendChild(tdDst);
+    tr.appendChild(tdPort);
+    tr.appendChild(tdMse);
+    tr.appendChild(tdHits);
+    tr.appendChild(tdAct);
+    frag.appendChild(tr);
+  }
+  tbody.innerHTML = '';
+  tbody.appendChild(frag);
 }
 
 export function renderAllowlistPanel(): void {
   const container = document.getElementById('allowlistPanelItems');
   if (!container) return;
   const al = getAllowlistEntries();
-  const chips: string[] = [];
-  for (const p of al.processes) {
-    chips.push(
-      `<span class="al-chip">proc:${p} <button onclick="window.removeAllowlistItem('process','${p}')">&times;</button></span>`
-    );
+  container.innerHTML = '';
+
+  const appendChip = (kind: 'process' | 'ip', label: string) => {
+    const chip = document.createElement('span');
+    chip.className = 'al-chip';
+    chip.title = `${kind === 'process' ? 'proc' : 'ip'}:${label}`;
+    const txt = document.createElement('span');
+    txt.className = 'al-chip-text';
+    txt.textContent = `${kind === 'process' ? 'proc' : 'ip'}:${label}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '\u00d7';
+    btn.setAttribute('aria-label', `Remove ${label}`);
+    btn.addEventListener('click', () => {
+      removeAllowlistEntry(kind, label);
+      renderAllowlistPanel();
+      renderTableView();
+    });
+    chip.appendChild(txt);
+    chip.appendChild(btn);
+    container.appendChild(chip);
+  };
+
+  for (const p of al.processes) appendChip('process', p);
+  for (const ip of al.ip_entries) appendChip('ip', ip);
+
+  if (al.processes.length === 0 && al.ip_entries.length === 0) {
+    const empty = document.createElement('span');
+    empty.className = 'conn-sub';
+    empty.textContent = 'No deterministic allowlist entries yet.';
+    container.appendChild(empty);
   }
-  for (const ip of al.ip_entries) {
-    chips.push(
-      `<span class="al-chip">ip:${ip} <button onclick="window.removeAllowlistItem('ip','${ip}')">&times;</button></span>`
-    );
-  }
-  container.innerHTML =
-    chips.length > 0
-      ? chips.join('')
-      : `<span class="conn-sub">No deterministic allowlist entries yet.</span>`;
 }
 
 function downloadFile(name: string, content: string, mime: string): void {
@@ -261,8 +342,22 @@ export function initConnectionsDrawer(): void {
   (window as any).submitAllowlistForm = () => {
     const kindEl = document.getElementById('alKindSelect') as HTMLSelectElement | null;
     const valEl = document.getElementById('alValueInput') as HTMLInputElement | null;
-    if (!kindEl || !valEl || !valEl.value.trim()) return;
-    addAllowlistEntry(kindEl.value as 'process' | 'ip', valEl.value.trim());
+    if (!kindEl || !valEl) return;
+    const kind = kindEl.value as 'process' | 'ip';
+    const raw = valEl.value.trim();
+    if (!raw) {
+      showSystemToast('ALLOWLIST VALIDATION', 'Entry cannot be empty.', true);
+      return;
+    }
+    if (kind === 'ip' && !isValidIpOrCidr(raw)) {
+      showSystemToast('ALLOWLIST VALIDATION', `Invalid IP/CIDR entry: ${raw.slice(0, 48)}`, true);
+      return;
+    }
+    if (kind === 'process' && raw.length > 64) {
+      showSystemToast('ALLOWLIST VALIDATION', 'Process name must be 64 characters or fewer.', true);
+      return;
+    }
+    addAllowlistEntry(kind, raw);
     valEl.value = '';
     renderAllowlistPanel();
     renderTableView();

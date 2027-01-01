@@ -573,6 +573,12 @@ mod tests {
         assert!(al.is_allowed("TRUSTED.EXE", pub_ip, pub_ip));
         assert!(al.is_allowed("other.exe", pub_ip, cidr_ip));
         assert!(!al.is_allowed("other.exe", pub_ip, pub_ip));
+        assert!(!al.add_ip_or_cidr("999.999.999.999/99"));
+
+        al.remove_process("trusted.exe");
+        al.remove_ip_or_cidr("203.0.113.0/24");
+        assert!(!al.is_allowed("TRUSTED.EXE", pub_ip, pub_ip));
+        assert!(!al.is_allowed("other.exe", pub_ip, cidr_ip));
 
         let mut dedup = AlertDeduplicator::new(300);
         let r1 = dedup.record("nmap.exe", "198.51.100.5", 443, 0.4, 100);

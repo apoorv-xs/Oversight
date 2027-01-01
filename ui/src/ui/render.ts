@@ -1,7 +1,8 @@
 /* ─── Render: Throttled DOM rendering ─── */
 
 import { state } from '../state';
-import { checkIsLocalIp, checkIsLocalConnection } from '../utils';
+import { getWasmFlowTimeoutSeconds } from '../api';
+import { checkIsLocalIp, checkIsLocalConnection, escapeHtml, formatBytes } from '../utils';
 import type { FlowEntry, StreamEvent } from '../types';
 import { isFlowSelected, isStreamEventSelected } from './core';
 
@@ -118,10 +119,12 @@ export function renderStreamList(): void {
         const isLocked = state.lockedOnIp === u.src;
         const cls = `tactical-row ${isThreat ? 'is-threat' : ''} ${isLocked ? 'is-locked' : ''}`;
         let riskPct = isThreat ? Math.min(50 + (u.anomalies / u.packets) * 50, 100) : Math.min((u.maxLoss / 0.05) * 40, 40);
-        return `<tr class="${cls}" title="${u.src}" onclick="toggleLockOn('${u.src}')" style="cursor:pointer;${isLocked ? 'background:rgba(255,42,42,0.2);border-left:2px solid var(--status-danger);' : ''}">
-          <td style="max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${u.host}</td>
-          <td style="text-align:right;">${u.packets}</td>
-          <td style="text-align:right;font-weight:${isThreat ? 'bold' : 'normal'};">${u.anomalies}</td>
+        const safeSrc = escapeHtml(u.src);
+        const safeHost = escapeHtml(u.host);
+        return `<tr class="${cls}" title="${safeSrc}" data-lock-src="${safeSrc}" style="cursor:pointer;${isLocked ? 'background:rgba(255,42,42,0.2);border-left:2px solid var(--status-danger);' : ''}">
+          <td style="max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${safeHost}</td>
+          <td style="text-align:right;">${Number(u.packets) || 0}</td>
+          <td style="text-align:right;font-weight:${isThreat ? 'bold' : 'normal'};">${Number(u.anomalies) || 0}</td>
           <td style="width:60px;"><div class="risk-bar-track"><div class="risk-bar-fill" style="width:${riskPct}%"></div></div></td>
         </tr>`;
       }).join('');
@@ -129,6 +132,9 @@ export function renderStreamList(): void {
 
     if (filteredUsers.length > 0) {
       listEl.innerHTML = `<table class="tactical-matrix-table"><thead><tr><th>User</th><th style="text-align:right;">Pkts</th><th style="text-align:right;">Anom</th><th>Risk</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+      listEl.querySelectorAll<HTMLTableRowElement>('tr[data-lock-src]').forEach(tr => {
+        tr.addEventListener('click', () => (window as any).toggleLockOn?.(tr.dataset.lockSrc || ''));
+      });
     }
   });
 }
@@ -141,15 +147,27 @@ function renderSafeView(container: HTMLElement, _isUserLaptop: (e: any) => boole
   }
   container.innerHTML = wl.map((item, index) => {
     const id = `whitelist-${index}`;
-    const actionBtn = `<button class="btn-mark-safe danger" onclick="event.stopPropagation();removeWhitelistEntry('${item.src}','${item.dst}',${item.dport})" style="font-size:0.6rem;padding:1px 4px;background:rgba(255,42,42,0.15);border-color:rgba(255,42,42,0.4);color:var(--status-danger);">UNSECURE</button>`;
+    const safeSrc = escapeHtml(item.src);
+    const safeDst = escapeHtml(item.dst);
+    const safePort = Number(item.dport) || 0;
+    const actionBtn = `<button class="btn-mark-safe danger" data-wl-src="${safeSrc}" data-wl-dst="${safeDst}" data-wl-port="${safePort}" style="font-size:0.6rem;padding:1px 4px;background:rgba(255,42,42,0.15);border-color:rgba(255,42,42,0.4);color:var(--status-danger);">UNSECURE</button>`;
     const isLocal = checkIsLocalConnection(item.src, item.dst);
-    const localTag = isLocal ? `<span class="local-tag" style="font-size:0.55rem;color:var(--status-safe);border:1px solid rgba(0,230,118,0.4);padding:0 3px;border-radius:2px;margin-left:5px;font-weight:800;">LOCAL</span>` : '';
-    return `<div id="stream-item-${id}" class="matrix-item is-safe" onclick="selectWhitelistItem('${item.src}')" style="cursor:pointer;">
-      <div class="matrix-line" style="font-weight:700;opacity:0.7;"><span>> EXCEPTION${localTag}</span><span>[SECURED]</span></div>
-      <div class="matrix-line"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block;" title="${item.src} -> ${item.dst}:${item.dport}"><span style="opacity:0.6;">BYPASS@</span>${item.src} &rarr; ${item.dst}:${item.dport}</span></div>
+    const localTag = isLocal ? `<span class="local-tag" style="font-size:0.66rem;color:var(--status-safe);border:1px solid rgba(0,230,118,0.4);padding:0 3px;border-radius:2px;margin-left:5px;font-weight:800;">LOCAL</span>` : '';
+    return `<div id="stream-item-${id}" class="matrix-item is-safe" data-wl-select="${safeSrc}" style="cursor:pointer;">
+      <div class="matrix-line" style="font-weight:700;opacity:0.7;"><span>&gt; EXCEPTION${localTag}</span><span>[SECURED]</span></div>
+      <div class="matrix-line"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block;" title="${safeSrc} -&gt; ${safeDst}:${safePort}"><span style="opacity:0.6;">BYPASS@</span>${safeSrc} &rarr; ${safeDst}:${safePort}</span></div>
       <div class="matrix-line" style="margin-top:2px;"><span>RULE ESTABLISHED</span>${actionBtn}</div>
     </div>`;
   }).join('');
+  container.querySelectorAll<HTMLDivElement>('[data-wl-select]').forEach(el => {
+    el.addEventListener('click', () => (window as any).selectWhitelistItem?.(el.dataset.wlSelect || ''));
+  });
+  container.querySelectorAll<HTMLButtonElement>('button[data-wl-src]').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (window as any).removeWhitelistEntry?.(btn.dataset.wlSrc || '', btn.dataset.wlDst || '', Number(btn.dataset.wlPort) || 0);
+    });
+  });
 }
 
 function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boolean): void {
@@ -176,15 +194,22 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
       cls += ` is-anomaly ${isSel ? 'is-selected' : ''}`;
       statusStr = '[BREACH]';
       const lossStr = event.reconstruction_error ? `L:${Number(event.reconstruction_error).toFixed(4)}` : '';
-      const explainBtn = `<button class="btn-outline" onclick="event.stopPropagation();showExplainabilityModal('${event.id}')" style="font-size:0.56rem;padding:1px 5px;margin-right:3px;border-color:rgba(255,179,0,0.4);color:var(--status-warn);">EXPLAIN</button>`;
-      const blockBtn = `<button class="btn-outline" onclick="event.stopPropagation();window.blockIp30m('${event.dst}')" style="font-size:0.56rem;padding:1px 4px;margin-right:3px;border-color:rgba(255,42,42,0.5);color:var(--status-danger);">BLOCK 30M</button>`;
-      const actionBtn = `<button class="btn-mark-safe" onclick="event.stopPropagation();window.retrainNormalFlow('${event.src}','${event.dst}',${event.dport});markStreamEventSafe('${event.id}')" style="font-size:0.56rem;padding:1px 4px;">MARK NORMAL</button>`;
+      const safeId = escapeHtml(event.id);
+      const safeSrc = escapeHtml(event.src);
+      const safeDst = escapeHtml(event.dst);
+      const safePort = Number(event.dport) || 0;
+      const explainBtn = `<button class="btn-outline" data-ev-explain="${safeId}" style="font-size:0.66rem;padding:1px 5px;margin-right:3px;border-color:rgba(255,179,0,0.4);color:var(--status-warn);">EXPLAIN</button>`;
+      const blockBtn = `<button class="btn-outline" data-ev-block="${safeDst}" style="font-size:0.66rem;padding:1px 4px;margin-right:3px;border-color:rgba(255,42,42,0.5);color:var(--status-danger);">BLOCK 30M</button>`;
+      const actionBtn = `<button class="btn-mark-safe" data-ev-normal="${safeId}" data-ev-src="${safeSrc}" data-ev-dst="${safeDst}" data-ev-port="${safePort}" style="font-size:0.66rem;padding:1px 4px;">MARK NORMAL</button>`;
       detailsLine = `<div class="matrix-line" style="margin-top:2px;"><span>${lossStr}</span><div>${explainBtn}${blockBtn}${actionBtn}</div></div>`;
     }
 
-    const srcDisplay = event.src_host && event.src_host !== event.src ? event.src_host : event.src;
-    const procBadge = event.process_name ? `<span class="proc-badge">${event.process_name}</span>` : '';
-    const dstDisplay = event.dst_host && event.dst_host !== event.dst ? event.dst_host : event.dst;
+    const srcDisplay = escapeHtml(event.src_host && event.src_host !== event.src ? event.src_host : event.src);
+    const procBadge = event.process_name ? `<span class="proc-badge">${escapeHtml(event.process_name)}</span>` : '';
+    const dstDisplay = escapeHtml(event.dst_host && event.dst_host !== event.dst ? event.dst_host : event.dst);
+    const safeIdAttr = escapeHtml(event.id);
+    const safeTime = escapeHtml(event.time);
+    const safePortNum = Number(event.dport) || 0;
     const isLocal = checkIsLocalConnection(event.src, event.dst);
     let localTag = '';
     if (isLocal) {
@@ -192,7 +217,7 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
       let tagBorder = 'rgba(255,255,255,0.2)';
       if (event.isSafe) { tagColor = 'var(--status-safe)'; tagBorder = 'rgba(0,230,118,0.4)'; }
       else if (event.isAnomaly) { tagColor = 'var(--status-danger)'; tagBorder = 'rgba(255,42,42,0.4)'; }
-      localTag = `<span class="local-tag" style="font-size:0.55rem;color:${tagColor};border:1px solid ${tagBorder};padding:0 3px;border-radius:2px;margin-left:5px;font-weight:800;">LOCAL</span>`;
+      localTag = `<span class="local-tag" style="font-size:0.66rem;color:${tagColor};border:1px solid ${tagBorder};padding:0 3px;border-radius:2px;margin-left:5px;font-weight:800;">LOCAL</span>`;
     }
 
     // Mini explainability tags if top deviations exist
@@ -200,17 +225,39 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
     if (event.top_deviations && event.top_deviations.length > 0 && event.isAnomaly && !event.isSafe) {
       devBadges = `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px;">` +
         event.top_deviations.slice(0, 3).map(d =>
-          `<span style="font-size:0.52rem;font-family:var(--font-mono);background:rgba(255,42,42,0.12);border:1px solid rgba(255,42,42,0.35);color:rgba(255,100,100,0.95);padding:0 3px;border-radius:2px;">${d.feature} ${Math.round(d.contribution_pct)}%</span>`
+          `<span style="font-size:0.66rem;font-family:var(--font-mono);background:rgba(255,42,42,0.12);border:1px solid rgba(255,42,42,0.35);color:rgba(255,100,100,0.95);padding:0 3px;border-radius:2px;">${escapeHtml(d.feature)} ${Math.round(d.contribution_pct)}%</span>`
         ).join('') + `</div>`;
     }
 
-    return `<div id="stream-item-${event.id}" class="${cls.trim()}" onclick="selectStreamEvent('${event.id}')">
-      <div class="matrix-line" style="font-weight:700;opacity:0.7;"><span>> ${event.time}${localTag}</span><span>${statusStr}</span></div>
-      <div class="matrix-line"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block;" title="${srcDisplay} -> ${dstDisplay}:${event.dport}">${procBadge}${srcDisplay} &rarr; ${dstDisplay}:${event.dport}</span></div>
+    return `<div id="stream-item-${safeIdAttr}" class="${cls.trim()}" data-ev-select="${safeIdAttr}">
+      <div class="matrix-line" style="font-weight:700;opacity:0.7;"><span>&gt; ${safeTime}${localTag}</span><span>${statusStr}</span></div>
+      <div class="matrix-line"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block;" title="${srcDisplay} -&gt; ${dstDisplay}:${safePortNum}">${procBadge}${srcDisplay} &rarr; ${dstDisplay}:${safePortNum}</span></div>
       ${devBadges}
       ${detailsLine}
     </div>`;
   }).join('');
+  container.querySelectorAll<HTMLDivElement>('[data-ev-select]').forEach(el => {
+    el.addEventListener('click', () => (window as any).selectStreamEvent?.(el.dataset.evSelect || ''));
+  });
+  container.querySelectorAll<HTMLButtonElement>('button[data-ev-explain]').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      showExplainabilityModal(btn.dataset.evExplain || '');
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>('button[data-ev-block]').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (window as any).blockIp30m?.(btn.dataset.evBlock || '');
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>('button[data-ev-normal]').forEach(btn => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      (window as any).retrainNormalFlow?.(btn.dataset.evSrc || '', btn.dataset.evDst || '', Number(btn.dataset.evPort) || 0);
+      (window as any).markStreamEventSafe?.(btn.dataset.evNormal || '');
+    });
+  });
 }
 
 export function showExplainabilityModal(eventId: string): void {
@@ -320,11 +367,11 @@ export function showExplainabilityModal(eventId: string): void {
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 12px 14px;">
       <div>
         <div style="font-size: 0.65rem; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px;">Source Host</div>
-        <div style="font-size: 0.8rem; color: #ffffff; font-family: var(--font-mono); font-weight: 600; word-break: break-all;">${srcDisplay}</div>
+        <div style="font-size: 0.8rem; color: #ffffff; font-family: var(--font-mono); font-weight: 600; word-break: break-all;">${escapeHtml(srcDisplay)}</div>
       </div>
       <div>
         <div style="font-size: 0.65rem; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px;">Target Host & Port</div>
-        <div style="font-size: 0.8rem; color: #ffffff; font-family: var(--font-mono); font-weight: 600; word-break: break-all;">${dstDisplay}:${event.dport}</div>
+        <div style="font-size: 0.8rem; color: #ffffff; font-family: var(--font-mono); font-weight: 600; word-break: break-all;">${escapeHtml(dstDisplay)}:${Number(event.dport) || 0}</div>
       </div>
       <div style="border-top: 1px solid rgba(255,255,255,0.06); padding-top: 8px;">
         <div style="font-size: 0.65rem; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px;">Inference MSE Loss</div>
@@ -397,9 +444,10 @@ export function renderActiveFlowsList(): void {
     if (!listEl) return;
 
     const now = Date.now();
+    const ttlMs = (getWasmFlowTimeoutSeconds() || 5) * 1000;
     state.recentFlows = state.recentFlows.filter(f => {
       const sel = isFlowSelected(f);
-      return (now - f.lastSeen) < 5000 || sel;
+      return (now - f.lastSeen) < ttlMs || sel;
     });
 
     let displayFlows = state.recentFlows;
@@ -443,9 +491,14 @@ export function renderActiveFlowsList(): void {
         const isSel = isFlowSelected(f);
         const cls = `radar-blip ${f.isAnomaly ? 'is-anomaly' : ''} ${isSel ? 'is-selected' : ''}`.trim();
         const size = f.isAnomaly ? 8 : 4;
-        return `<div class="${cls}" style="top:${top}%;left:${left}%;width:${size}px;height:${size}px;" title="${f.src} -> ${f.dst}:${f.dport}" onclick="selectFlow('${f.id}')">${f.isAnomaly ? '<div class="radar-blip-ring"></div>' : ''}</div>`;
+        return `<div class="${cls}" style="top:${top}%;left:${left}%;width:${size}px;height:${size}px;" title="${escapeHtml(f.src)} -&gt; ${escapeHtml(f.dst)}:${Number(f.dport) || 0}" data-flow-id="${escapeHtml(f.id)}">${f.isAnomaly ? '<div class="radar-blip-ring"></div>' : ''}</div>`;
       }).join('');
-      if (blipsContainer) blipsContainer.innerHTML = blipsHtml;
+      if (blipsContainer) {
+        blipsContainer.innerHTML = blipsHtml;
+        blipsContainer.querySelectorAll<HTMLDivElement>('[data-flow-id]').forEach(el => {
+          el.addEventListener('click', () => (window as any).selectFlow?.(el.dataset.flowId || ''));
+        });
+      }
     }
     updatePanelDots();
   });
@@ -489,12 +542,15 @@ export function renderNotificationList(): void {
   list.innerHTML = state.notificationHistory.length === 0
     ? '<div class="notif-empty">No alerts recorded yet.</div>'
     : state.notificationHistory.map(n =>
-      `<div class="notif-item" onclick="selectNotification('${n.id}')" style="cursor:pointer;" title="Click to view on 3D Globe">
-        <div class="notif-time">${n.time}</div>
+      `<div class="notif-item" data-notif-id="${escapeHtml(n.id)}" style="cursor:pointer;" title="Click to view on 3D Globe">
+        <div class="notif-time">${escapeHtml(n.time)}</div>
         <div class="notif-title" style="display:flex;align-items:center;justify-content:space-between;">
-          <span>${n.title}</span>
-          <span style="font-size:0.55rem;color:var(--status-danger);border:1px solid rgba(255,42,42,0.4);padding:1px 4px;border-radius:2px;text-transform:uppercase;">Locate Arc</span>
+          <span>${escapeHtml(n.title)}</span>
+          <span class="locate-arc-badge" style="font-size:0.66rem;color:var(--status-danger);border:1px solid rgba(255,42,42,0.4);padding:1px 4px;border-radius:2px;text-transform:uppercase;">Locate Arc</span>
         </div>
-        <div class="notif-desc">${n.desc}</div>
+        <div class="notif-desc">${escapeHtml(n.desc)}</div>
       </div>`).join('');
+  list.querySelectorAll<HTMLDivElement>('[data-notif-id]').forEach(el => {
+    el.addEventListener('click', () => (window as any).selectNotification?.(el.dataset.notifId || ''));
+  });
 }

@@ -32,12 +32,23 @@ export function showSystemToast(title: string, message: string, isWarning = fals
     toast.style.borderColor = 'var(--status-warn)';
     toast.style.boxShadow = '0 0 10px rgba(255, 179, 0, 0.2)';
   }
-  toast.innerHTML = `<div class="toast-header" style="color:${isWarning ? 'var(--status-danger)' : 'var(--status-warn)'};">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:8px;">
-      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-      <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
-    </svg>${title}
-    </div><div class="toast-body" style="font-size:0.68rem;line-height:1.4;color:rgba(255,255,255,0.85);padding-top:4px;">${message}</div>`;
+  toast.innerHTML = '';
+  const header = document.createElement('div');
+  header.className = 'toast-header';
+  header.style.color = isWarning ? 'var(--status-danger)' : 'var(--status-warn)';
+  header.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:8px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
+  header.appendChild(document.createTextNode(String(title ?? '')));
+
+  const body = document.createElement('div');
+  body.className = 'toast-body';
+  body.style.fontSize = '0.68rem';
+  body.style.lineHeight = '1.4';
+  body.style.color = 'rgba(255,255,255,0.85)';
+  body.style.paddingTop = '4px';
+  body.textContent = String(message ?? '');
+
+  toast.appendChild(header);
+  toast.appendChild(body);
   container.appendChild(toast);
   setTimeout(() => { if (toast.parentNode) { toast.classList.add('fade-out'); setTimeout(() => toast.remove(), 400); } }, 8000);
 }
@@ -54,14 +65,26 @@ export function showAnomalyToast(data: any): void {
   toast.className = 'toast';
   toast.style.cursor = 'pointer';
   toast.title = 'Click to view on 3D Globe';
-  toast.innerHTML = `<div class="toast-header">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-      <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
-    </svg>${alertTitle(data)}
-    </div><div class="toast-body">
-    <strong>Source:</strong> ${srcDisplay}:${data.sport}<br>
-    <strong>Target:</strong> ${dstDisplay}:${data.dport}<br>
-    <strong>Severity:</strong> High (Err: ${parseFloat(data.reconstruction_error).toFixed(2)})</div>`;
+  const header = document.createElement('div');
+  header.className = 'toast-header';
+  header.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+  header.appendChild(document.createTextNode(alertTitle(data)));
+
+  const body = document.createElement('div');
+  body.className = 'toast-body';
+  const addLine = (label: string, val: string, br: boolean) => {
+    const strong = document.createElement('strong');
+    strong.textContent = label;
+    body.appendChild(strong);
+    body.appendChild(document.createTextNode(` ${val}`));
+    if (br) body.appendChild(document.createElement('br'));
+  };
+  addLine('Source:', `${srcDisplay}:${data.sport}`, true);
+  addLine('Target:', `${dstDisplay}:${data.dport}`, true);
+  addLine('Severity:', `High (Err: ${parseFloat(data.reconstruction_error).toFixed(2)})`, false);
+
+  toast.appendChild(header);
+  toast.appendChild(body);
 
   toast.addEventListener('click', () => {
     toast.remove();

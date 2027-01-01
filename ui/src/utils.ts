@@ -95,3 +95,72 @@ export function checkIsLocalIp(ip: string): boolean {
 export function checkIsLocalConnection(src: string, dst: string): boolean {
   return checkIsLocalIp(src) && checkIsLocalIp(dst);
 }
+
+/** Strictly escapes HTML special characters to prevent DOM XSS. */
+export function escapeHtml(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function parseIpv4(ip: string): number | null {
+  const parts = ip.trim().split('.');
+  if (parts.length !== 4) return null;
+  let num = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (n < 0 || n > 255) return null;
+    num = ((num << 8) | n) >>> 0;
+  }
+  return num >>> 0;
+}
+
+export function isValidIpv6(ip: string): boolean {
+  const s = ip.trim();
+  if (!s || s.includes(' ')) return false;
+  if (!s.includes(':') || !/^[0-9a-fA-F:]+$/.test(s)) return false;
+  const doubleColons = (s.match(/::/g) || []).length;
+  if (doubleColons > 1) return false;
+  const groups = s.split(':').filter((g) => g.length > 0);
+  if (doubleColons === 1) return groups.length <= 7;
+  return groups.length === 8 && groups.every((g) => g.length <= 4);
+}
+
+/** Strict validation for IPv4, IPv4 CIDR (/0-/32), IPv6, or IPv6 CIDR (/0-/128). */
+export function isValidIpOrCidr(entry: string): boolean {
+  const trimmed = entry.trim();
+  if (!trimmed || trimmed.length > 64) return false;
+  if (trimmed.includes('/')) {
+    const slashParts = trimmed.split('/');
+    if (slashParts.length !== 2) return false;
+    const [ipPart, prefixPart] = slashParts;
+    if (!/^\d{1,3}$/.test(prefixPart)) return false;
+    const prefix = Number(prefixPart);
+    if (parseIpv4(ipPart) !== null) return prefix >= 0 && prefix <= 32;
+    if (isValidIpv6(ipPart)) return prefix >= 0 && prefix <= 128;
+    return false;
+  }
+  return parseIpv4(trimmed) !== null || isValidIpv6(trimmed);
+}
+
+/** Real 32-bit IPv4 CIDR bitmask match (plus exact IPv4/IPv6 equality). */
+export function ipMatchesAllowlistEntry(ip: string, entry: string): boolean {
+  const trimmed = entry.trim();
+  if (!trimmed) return false;
+  if (trimmed.includes('/')) {
+    const [netStr, prefixStr] = trimmed.split('/');
+    const prefix = Number(prefixStr);
+    const ipNum = parseIpv4(ip);
+    const netNum = parseIpv4(netStr);
+    if (ipNum !== null && netNum !== null && prefix >= 0 && prefix <= 32) {
+      const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+      return (ipNum & mask) >>> 0 === (netNum & mask) >>> 0;
+    }
+    return false;
+  }
+  return ip.trim().toLowerCase() === trimmed.toLowerCase();
+}

@@ -391,14 +391,38 @@ fn remove_whitelist(
 
 #[tauri::command]
 fn add_allowlist_rule(kind: String, value: String, state: State<'_, AppState>) -> Result<(), String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err("Allowlist entry cannot be empty".to_string());
+    }
     let mut s = state.shared.lock().unwrap();
     match kind.as_str() {
-        "process" => s.allowlist.add_process(&value),
+        "process" => {
+            if trimmed.len() > 64 {
+                return Err("Process name must be 64 characters or fewer".to_string());
+            }
+            s.allowlist.add_process(trimmed);
+        }
         "ip" => {
-            if !s.allowlist.add_ip_or_cidr(&value) {
-                return Err(format!("Invalid IP/CIDR entry: {value}"));
+            if !s.allowlist.add_ip_or_cidr(trimmed) {
+                return Err(format!("Invalid IP/CIDR entry: {trimmed}"));
             }
         }
+        _ => return Err("Unknown allowlist kind".to_string()),
+    }
+    if let Ok(json) = serde_json::to_vec_pretty(&s.allowlist) {
+        let _ = persist::atomic_write(&allowlist_path(), &json);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn remove_allowlist_entry(kind: String, value: String, state: State<'_, AppState>) -> Result<(), String> {
+    let trimmed = value.trim();
+    let mut s = state.shared.lock().unwrap();
+    match kind.as_str() {
+        "process" => s.allowlist.remove_process(trimmed),
+        "ip" => s.allowlist.remove_ip_or_cidr(trimmed),
         _ => return Err("Unknown allowlist kind".to_string()),
     }
     if let Ok(json) = serde_json::to_vec_pretty(&s.allowlist) {
@@ -786,6 +810,7 @@ fn main() {
             get_whitelist,
             remove_whitelist,
             add_allowlist_rule,
+            remove_allowlist_entry,
             set_flow_timeout,
             set_sensitivity,
             reset_baseline,
