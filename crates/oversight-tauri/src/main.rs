@@ -125,6 +125,7 @@ struct SharedState {
     whitelist: Vec<WhitelistEntry>,
     allowlist: Allowlist,
     dedup: AlertDeduplicator,
+    active_flow_seen: HashMap<(String, String, u16), Instant>,
     recent_features: HashMap<(String, String, u16), [f32; NUM_FEATURES]>,
     pending_flows: VecDeque<TelemetryFlowDto>,
 }
@@ -162,18 +163,46 @@ fn weights_path() -> std::path::PathBuf {
 }
 
 fn create_or_show_main_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.set_focus();
-        return;
-    }
+    let handle = app.clone();
+    if let Err(err) = app.run_on_main_thread(move || {
+        if let Some(win) = handle.get_webview_window("main") {
+            if let Err(e) = win.unminimize() {
+                eprintln!("[oversight] win.unminimize failed: {e}");
+            }
+            if let Err(e) = win.show() {
+                eprintln!("[oversight] win.show failed: {e}");
+            }
+            if let Err(e) = win.set_focus() {
+                eprintln!("[oversight] win.set_focus failed: {e}");
+            }
+            return;
+        }
 
-    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("OVERSIGHT | Adaptive Threat Engine")
-        .inner_size(1360.0, 820.0)
-        .min_inner_size(960.0, 620.0)
-        .resizable(true)
-        .build();
+        match WebviewWindowBuilder::new(&handle, "main", WebviewUrl::App("index.html".into()))
+            .title("OVERSIGHT | Adaptive Threat Engine")
+            .inner_size(1360.0, 820.0)
+            .min_inner_size(960.0, 620.0)
+            .resizable(true)
+            .build()
+        {
+            Ok(win) => {
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            Err(e) => {
+                eprintln!("[oversight] WebviewWindowBuilder::build failed: {e}");
+                let log_path = persist::appdata_dir().join("logs").join("window_restore.log");
+                let _ = persist::atomic_write(&log_path, format!("build failed: {e}\n").as_bytes());
+            }
+        }
+    }) {
+        eprintln!("[oversight] run_on_main_thread failed: {err}");
+    }
+}
+
+fn compute_adaptive_pct(baseline_flows: u64) -> f32 {
+    // Report progress toward a 500-flow session baseline sample window.
+    ((baseline_flows as f32 / 500.0) * 100.0).clamp(0.0, 100.0)
 }
 
 #[tauri::command]
@@ -192,7 +221,7 @@ fn get_initial_state(state: State<'_, AppState>) -> TelemetryTickDto {
         blocklist_hits: s.blocklist_hits,
         threshold: base_threshold * s.sensitivity_mult,
         baseline_flows: s.baseline_flows,
-        adaptive_pct: 100.0,
+        adaptive_pct: compute_adaptive_pct(s.baseline_flows),
         is_capturing: s.is_capturing,
         audit_score: s.audit_score,
         undo_depth,
@@ -215,6 +244,9 @@ fn stop_capture(state: State<'_, AppState>) -> Result<(), String> {
 fn toggle_demo_mode(state: State<'_, AppState>) -> Result<String, String> {
     let mut s = state.shared.lock().unwrap();
     if s.mode == "DEMO" {
+        if s.capture_status != "live" {
+            return Err("Live capture requires Npcap and Administrator privileges".to_string());
+        }
         s.mode = "LIVE".to_string();
     } else {
         s.mode = "DEMO".to_string();
@@ -284,7 +316,7 @@ fn retrain_normal_flow(
     };
 
     if state.training_busy.swap(true, Ordering::SeqCst) {
-        return Ok(());
+        return Err("Model retraining is already in progress".to_string());
     }
 
     let engine = state.engine.clone();
@@ -464,10 +496,16 @@ fn reset_baseline(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 fn hide_to_tray(app: AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("main") {
-        win.destroy().map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Some(win) = handle.get_webview_window("main") {
+            let _ = win.hide();
+            if let Err(e) = win.destroy() {
+                eprintln!("[oversight] hide_to_tray destroy failed: {e}");
+            }
+        }
+    })
+    .map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -525,13 +563,14 @@ fn main() {
         active_flows: 0,
         ai_anomalies: 0,
         blocklist_hits: 0,
-        baseline_flows: 21279,
+        baseline_flows: 0,
         sensitivity_mult: 1.0,
         flow_timeout_s: 5,
         audit_score: initial_audit.score,
         whitelist: Vec::new(),
         allowlist,
         dedup: AlertDeduplicator::default(),
+        active_flow_seen: HashMap::new(),
         recent_features: HashMap::new(),
         pending_flows: VecDeque::with_capacity(256),
     }));
@@ -690,7 +729,15 @@ fn main() {
                                         };
 
                                         s.total_packets += pkts.max(1) as u64;
-                                        s.active_flows = (s.active_flows + 1).min(999);
+                                        let now_inst = Instant::now();
+                                        let flow_key = (proc_name.clone(), dst_str.clone(), rec.key.dport);
+                                        s.active_flow_seen.insert(flow_key, now_inst);
+                                        let ttl = Duration::from_secs(s.flow_timeout_s.max(2) as u64);
+                                        s.active_flow_seen.retain(|_, seen| now_inst.duration_since(*seen) <= ttl);
+                                        s.active_flows = s.active_flow_seen.len();
+                                        if !is_anom {
+                                            s.baseline_flows = s.baseline_flows.saturating_add(1);
+                                        }
                                         if s1 {
                                             s.blocklist_hits += 1;
                                         } else if is_ai_anom {
@@ -758,6 +805,10 @@ fn main() {
                                     .unwrap_or(0);
                                 let tick = {
                                     let mut s = emitter_shared.lock().unwrap();
+                                    let now_inst = Instant::now();
+                                    let ttl = Duration::from_secs(s.flow_timeout_s.max(2) as u64);
+                                    s.active_flow_seen.retain(|_, seen| now_inst.duration_since(*seen) <= ttl);
+                                    s.active_flows = s.active_flow_seen.len();
                                     let flows: Vec<TelemetryFlowDto> =
                                         s.pending_flows.drain(..).collect();
                                     if flows.is_empty() && s.total_packets == 0 {
@@ -774,7 +825,7 @@ fn main() {
                                             blocklist_hits: s.blocklist_hits,
                                             threshold: base_threshold * s.sensitivity_mult,
                                             baseline_flows: s.baseline_flows,
-                                            adaptive_pct: 100.0,
+                                            adaptive_pct: compute_adaptive_pct(s.baseline_flows),
                                             is_capturing: s.is_capturing,
                                             audit_score: s.audit_score,
                                             undo_depth,

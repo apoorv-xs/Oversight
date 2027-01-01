@@ -329,8 +329,8 @@ function applyBrowserChrome(): void {
     if (brand && !document.getElementById('liveModeBadge')) {
       const badge = document.createElement('span');
       badge.id = 'liveModeBadge';
-      badge.textContent = 'LIVE CAPTURE';
-      badge.className = 'mode-pill live';
+      badge.textContent = 'STARTING...';
+      badge.className = 'mode-pill';
       brand.appendChild(badge);
     }
     return;

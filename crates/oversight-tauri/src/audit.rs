@@ -181,15 +181,125 @@ pub fn run_host_audit(risky_ports: Vec<u16>) -> HostAuditReport {
     }
 }
 
+pub fn format_block_request_msg(ip: IpAddr, mins: u32) -> String {
+    format!("Requested elevated {mins}m Active Block for {ip}")
+}
+
+/// Collect real local unicast IPs, default gateways, and configured DNS servers
+/// via Windows IP Helper (`GetAdaptersAddresses`) so anti-lockout validation
+/// never runs with an empty protected IP slice.
+#[cfg(target_os = "windows")]
+pub fn collect_protected_ips() -> Vec<IpAddr> {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows::Win32::Networking::WinSock::{
+        AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6,
+    };
+
+    unsafe fn sockaddr_to_ip(ptr: *const windows::Win32::Networking::WinSock::SOCKADDR) -> Option<IpAddr> {
+        if ptr.is_null() {
+            return None;
+        }
+        let fam = (*ptr).sa_family;
+        if fam == AF_INET {
+            let sin = &*(ptr as *const SOCKADDR_IN);
+            let bytes = sin.sin_addr.S_un.S_addr.to_ne_bytes();
+            Some(IpAddr::V4(Ipv4Addr::from(bytes)))
+        } else if fam == AF_INET6 {
+            let sin6 = &*(ptr as *const SOCKADDR_IN6);
+            let bytes = sin6.sin6_addr.u.Byte;
+            Some(IpAddr::V6(Ipv6Addr::from(bytes)))
+        } else {
+            None
+        }
+    }
+
+    let mut out = Vec::new();
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS;
+    let mut buf_len: u32 = 16 * 1024;
+    let mut buf: Vec<u8> = vec![0u8; buf_len as usize];
+
+    unsafe {
+        let mut ret = GetAdaptersAddresses(
+            AF_UNSPEC.0 as u32,
+            flags,
+            None,
+            Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
+            &mut buf_len,
+        );
+        if ret == ERROR_BUFFER_OVERFLOW.0 {
+            buf.resize(buf_len as usize, 0u8);
+            ret = GetAdaptersAddresses(
+                AF_UNSPEC.0 as u32,
+                flags,
+                None,
+                Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
+                &mut buf_len,
+            );
+        }
+        if ret != 0 {
+            return out;
+        }
+
+        let mut curr = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+        while !curr.is_null() {
+            let adapter = &*curr;
+
+            let mut ua = adapter.FirstUnicastAddress;
+            while !ua.is_null() {
+                if let Some(ip) = sockaddr_to_ip((*ua).Address.lpSockaddr) {
+                    if !out.contains(&ip) {
+                        out.push(ip);
+                    }
+                }
+                ua = (*ua).Next;
+            }
+
+            let mut gw = adapter.FirstGatewayAddress;
+            while !gw.is_null() {
+                if let Some(ip) = sockaddr_to_ip((*gw).Address.lpSockaddr) {
+                    if !out.contains(&ip) {
+                        out.push(ip);
+                    }
+                }
+                gw = (*gw).Next;
+            }
+
+            let mut dns = adapter.FirstDnsServerAddress;
+            while !dns.is_null() {
+                if let Some(ip) = sockaddr_to_ip((*dns).Address.lpSockaddr) {
+                    if !out.contains(&ip) {
+                        out.push(ip);
+                    }
+                }
+                dns = (*dns).Next;
+            }
+
+            let _ = std::ptr::null::<c_void>();
+            curr = adapter.Next;
+        }
+    }
+    out
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn collect_protected_ips() -> Vec<IpAddr> {
+    Vec::new()
+}
+
 /// Apply a temporary block rule with anti-lockout validation.
 /// If unprivileged, triggers on-demand UAC elevation via `--fw-helper`.
 pub fn block_ip_minutes(ip: IpAddr, minutes: u32) -> Result<String, String> {
     let mins = minutes.clamp(1, 1440);
-    validate_block_target(ip, &[])?;
+    let protected = collect_protected_ips();
+    validate_block_target(ip, &protected)?;
 
     if !is_process_elevated() {
         return launch_fw_helper(&["--fw-helper", "block", &ip.to_string(), &mins.to_string()])
-            .map(|_| format!("Requested elevated 30m Active Block for {ip}"));
+            .map(|_| format_block_request_msg(ip, mins));
     }
 
     apply_firewall_block_rule_elevated(ip, mins)
@@ -256,7 +366,8 @@ pub fn maybe_run_fw_helper_cli() -> Option<i32> {
             let Ok(ip) = ip_str.parse::<IpAddr>() else {
                 return Some(3);
             };
-            if validate_block_target(ip, &[]).is_err() {
+            let protected = collect_protected_ips();
+            if validate_block_target(ip, &protected).is_err() {
                 return Some(4);
             }
             apply_firewall_block_rule_elevated(ip, mins)
@@ -519,14 +630,69 @@ fn remove_firewall_rule_by_name(_name: &str) {}
 
 #[cfg(target_os = "windows")]
 fn purge_firewall_group_elevated() -> Result<String, String> {
+    use windows::core::{BSTR, Interface};
+    use windows::Win32::NetworkManagement::WindowsFirewall::{
+        INetFwPolicy2, INetFwRule, NetFwPolicy2,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_MULTITHREADED,
+    };
+    use windows::Win32::System::Ole::IEnumVARIANT;
+    use windows::Win32::System::Variant::VARIANT;
+
+    let mut matched_names: Vec<String> = Vec::new();
+    // Always include tracked names from JSON as a fallback union.
     let state = load_firewall_state();
-    let count = state.blocks.len();
     for rec in &state.blocks {
-        remove_firewall_rule_by_name(&rec.rule_name);
+        if !matched_names.contains(&rec.rule_name) {
+            matched_names.push(rec.rule_name.clone());
+        }
     }
+
+    unsafe {
+        let init_hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+        if let Ok(policy) =
+            CoCreateInstance::<_, INetFwPolicy2>(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER)
+        {
+            if let Ok(rules) = policy.Rules() {
+                if let Ok(unk) = rules._NewEnum() {
+                    if let Ok(enum_var) = unk.cast::<IEnumVARIANT>() {
+                        loop {
+                            let mut vars = [VARIANT::default()];
+                            let mut fetched = 0u32;
+                            if enum_var.Next(&mut vars, &mut fetched).is_err() || fetched == 0 {
+                                break;
+                            }
+                            if let Ok(disp) = windows::Win32::System::Com::IDispatch::try_from(&vars[0]) {
+                                if let Ok(rule) = disp.cast::<INetFwRule>() {
+                                    let grp = rule.Grouping().map(|b| b.to_string()).unwrap_or_default();
+                                    let name = rule.Name().map(|b| b.to_string()).unwrap_or_default();
+                                    if (grp == FW_RULE_GROUP || name.starts_with("OVERSIGHT_BLOCK_"))
+                                        && !name.is_empty()
+                                        && !matched_names.contains(&name)
+                                    {
+                                        matched_names.push(name);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for name in &matched_names {
+                    let _ = rules.Remove(&BSTR::from(name.as_str()));
+                }
+            }
+        }
+        if init_hr.is_ok() {
+            CoUninitialize();
+        }
+    }
+
     save_firewall_state(&FirewallStateFile::default());
     Ok(format!(
-        "Purged {count} temporary block rule(s) in '{FW_RULE_GROUP}'"
+        "Purged {} temporary block rule(s) in '{FW_RULE_GROUP}'",
+        matched_names.len()
     ))
 }
 
@@ -560,5 +726,25 @@ mod tests {
         // Public threat IP passes
         assert!(validate_block_target(IpAddr::V4(Ipv4Addr::new(198, 51, 100, 42)), &protected).is_ok());
         assert!(validate_block_target(IpAddr::V4(Ipv4Addr::new(185, 220, 101, 1)), &protected).is_ok());
+    }
+
+    #[test]
+    fn block_request_message_uses_dynamic_duration() {
+        let ip = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 42));
+        assert_eq!(
+            format_block_request_msg(ip, 60),
+            "Requested elevated 60m Active Block for 198.51.100.42"
+        );
+        assert_eq!(
+            format_block_request_msg(ip, 15),
+            "Requested elevated 15m Active Block for 198.51.100.42"
+        );
+    }
+
+    #[test]
+    fn collect_protected_ips_succeeds_without_panicking() {
+        let ips = collect_protected_ips();
+        // Should return host/gateway/DNS entries on connected machines (never panic).
+        let _ = ips.len();
     }
 }

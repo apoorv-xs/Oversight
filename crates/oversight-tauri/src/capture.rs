@@ -111,8 +111,8 @@ pub fn start_capture() -> CaptureHandle {
     let status_note;
 
     if wpcap_present {
-        initial_status = "npcap_admin_only".to_string();
-        status_note = "Npcap verified; probing capture interface".to_string();
+        initial_status = "probing".to_string();
+        status_note = "Npcap detected; probing capture interface".to_string();
     } else {
         initial_status = "npcap_missing".to_string();
         status_note = "Npcap not found; running Demo Mode simulator".to_string();
