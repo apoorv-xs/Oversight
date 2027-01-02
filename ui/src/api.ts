@@ -510,10 +510,13 @@ export async function initSocketEvents(): Promise<void> {
     });
     await listen<any>('model-hotswapped', (event) => {
       const payload = event.payload;
-      if (payload?.swapped) {
+      const oldMse = Number(payload?.old_mse || 0);
+      const newMse = Number(payload?.new_mse || 0);
+      const improved = Math.abs(newMse - oldMse) >= 1e-6 && newMse < oldMse;
+      if (payload?.swapped && improved) {
         triggerThemeFlash('retraining-mode', 4500);
         audio.playPing();
-        const note = `MSE ${Number(payload.old_mse || 0).toFixed(4)} -> ${Number(payload.new_mse || 0).toFixed(4)} (${payload.label})`;
+        const note = `MSE ${oldMse.toFixed(4)} -> ${newMse.toFixed(4)} (${payload.label})`;
         showSystemToast('MODEL HOT-SWAPPED', note, false);
       }
     });
@@ -759,10 +762,13 @@ export async function retrainNormalFlow(
   }
 
   // 3. Immediately resolve/remove matching grouped card(s) from state.streamEvents
+  const targetKey = `${wlSrc}|${dst}`.toLowerCase();
   const beforeLen = state.streamEvents.length;
-  state.streamEvents = state.streamEvents.filter(
-    (ev: any) => !((ev.dst === dst && ev.dport === dport) || (ev.src === src && ev.dst === dst && ev.dport === dport))
-  );
+  state.streamEvents = state.streamEvents.filter((ev: any) => {
+    const evProc = String(ev.process_name || ev.src_host || ev.src || '').trim();
+    const evKey = String(ev.groupKey || `${evProc}|${ev.dst}`).toLowerCase();
+    return !(evKey === targetKey || ev.dst === dst);
+  });
   const removedCount = beforeLen - state.streamEvents.length;
 
   const anomalyEl = document.getElementById('aiAnomalies');
@@ -776,7 +782,7 @@ export async function retrainNormalFlow(
     safeEl.innerText = String(Math.max(state.whitelist.length, wasmWhitelist.length));
   }
 
-  renderStreamList();
+  renderStreamList(true);
   renderAllowlistPanel();
   updatePanelDots();
 

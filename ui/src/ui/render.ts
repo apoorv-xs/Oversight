@@ -12,12 +12,12 @@ let lastStreamRender = 0;
 let streamTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let streamRenderPending = false;
 
-export function renderStreamList(): void {
+export function renderStreamList(force = false): void {
   const now = Date.now();
   const timeSinceLastRender = now - lastStreamRender;
   const throttleDelay = 150;
 
-  if (timeSinceLastRender < throttleDelay) {
+  if (!force && timeSinceLastRender < throttleDelay) {
     if (!streamTimeoutId) {
       streamTimeoutId = setTimeout(() => {
         streamTimeoutId = null;
@@ -78,7 +78,7 @@ export function renderStreamList(): void {
     if (!anomalyListEl) return;
 
     // Pause card rebuild while user hovers/interacts inside anomaly list so clicks never detach.
-    if (anomalyListEl.matches(':hover') || anomalyListEl.contains(document.activeElement)) {
+    if (!force && (anomalyListEl.matches(':hover') || anomalyListEl.contains(document.activeElement))) {
       return;
     }
 
@@ -220,6 +220,7 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
 
     const srcDisplay = escapeHtml(event.src_host && event.src_host !== event.src ? event.src_host : event.src);
     const procBadge = event.process_name ? `<span class="proc-badge">${escapeHtml(event.process_name)}</span>` : '';
+    const linePrefix = event.process_name ? procBadge : srcDisplay;
     const dstDisplay = escapeHtml(event.dst_host && event.dst_host !== event.dst ? event.dst_host : event.dst);
     const safeIdAttr = escapeHtml(event.id);
     const safeTime = escapeHtml(event.time);
@@ -253,7 +254,7 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
 
     return `<div id="stream-item-${safeIdAttr}" class="${cls.trim()}" data-ev-select="${safeIdAttr}">
       <div class="matrix-line" style="font-weight:700;opacity:0.7;"><span>&gt; ${safeTime}${localTag}</span><span style="display:inline-flex;align-items:center;gap:2px;flex-shrink:0;">${groupBadge}${statusStr}</span></div>
-      <div class="matrix-line"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block;" title="${srcDisplay} -&gt; ${dstDisplay}${escapeHtml(portSuffix)}">${procBadge}${srcDisplay} &rarr; ${dstDisplay}${escapeHtml(portSuffix)}</span></div>
+      <div class="matrix-line"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block;" title="${escapeHtml(event.process_name || (event.src_host && event.src_host !== event.src ? event.src_host : event.src))} -&gt; ${dstDisplay}${escapeHtml(portSuffix)}">${linePrefix} &rarr; ${dstDisplay}${escapeHtml(portSuffix)}</span></div>
       ${devBadges}
       ${detailsLine}
     </div>`;
