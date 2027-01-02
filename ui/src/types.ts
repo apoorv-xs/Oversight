@@ -57,6 +57,11 @@ export interface StreamEvent {
   isAnomaly: boolean;
   isSafe: boolean;
   process_name?: string;
+  stage?: string;
+  is_blocklist?: boolean;
+  hitCount?: number;
+  peakMse?: number;
+  groupKey?: string;
   time: string;
   timestamp?: string;
   reconstruction_error?: number | null;

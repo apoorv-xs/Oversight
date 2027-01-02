@@ -42,7 +42,16 @@ export function renderStreamList(): void {
     const leftAnomalies = document.getElementById('aiAnomalies');
     const barAnomEl = document.getElementById('barAnomalies');
     const barBlEl = document.getElementById('barBlocklist');
-    const activeAnoms = state.streamEvents.filter(e => e.isAnomaly && !e.isSafe && !isUserLaptop(e));
+    const seenGroupKeys = new Set<string>();
+    const activeAnoms: StreamEvent[] = [];
+    for (const e of state.streamEvents) {
+      if (!e.isAnomaly || e.isSafe || isUserLaptop(e)) continue;
+      const gk = e.groupKey || `${e.process_name || e.src_host || e.src}|${e.dst}|${e.dport}`;
+      if (!seenGroupKeys.has(gk)) {
+        seenGroupKeys.add(gk);
+        activeAnoms.push(e);
+      }
+    }
     const blCount = activeAnoms.filter(e => e.stage === 'Stage 1' || e.is_blocklist).length;
     const aiCount = activeAnoms.length - blCount;
     if (leftAnomalies) {
@@ -98,7 +107,7 @@ export function renderStreamList(): void {
         if (!userStats[procKey]) {
           userStats[procKey] = { src: ev.src, host: label, packets: 0, anomalies: 0, maxLoss: 0 };
         }
-        userStats[procKey].packets++;
+        userStats[procKey].packets += ev.hitCount || 1;
         if (ev.isAnomaly && !ev.isSafe) userStats[procKey].anomalies++;
         if (ev.reconstruction_error && ev.reconstruction_error > userStats[procKey].maxLoss) {
           userStats[procKey].maxLoss = ev.reconstruction_error;
@@ -199,12 +208,13 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
       const safeSrc = escapeHtml(event.src);
       const safeDst = escapeHtml(event.dst);
       const safePort = Number(event.dport) || 0;
+      const safeProc = escapeHtml(event.process_name || '');
       const explainBtn = `<button class="btn-outline" data-ev-explain="${safeId}" style="font-size:0.66rem;padding:1px 5px;margin-right:3px;border-color:rgba(255,179,0,0.4);color:var(--status-warn);">EXPLAIN</button>`;
       const dstProtected = isProtectedLocalIp(event.dst);
       const blockBtn = dstProtected
         ? `<button class="btn-outline" disabled title="Protected local/LAN IP" style="font-size:0.66rem;padding:1px 4px;margin-right:3px;border-color:rgba(255,42,42,0.25);color:var(--status-danger);opacity:0.35;cursor:not-allowed;">BLOCK 30M</button>`
         : `<button class="btn-outline" data-ev-block="${safeDst}" style="font-size:0.66rem;padding:1px 4px;margin-right:3px;border-color:rgba(255,42,42,0.5);color:var(--status-danger);">BLOCK 30M</button>`;
-      const actionBtn = `<button class="btn-mark-safe" data-ev-normal="${safeId}" data-ev-src="${safeSrc}" data-ev-dst="${safeDst}" data-ev-port="${safePort}" style="font-size:0.66rem;padding:1px 4px;">MARK NORMAL</button>`;
+      const actionBtn = `<button class="btn-mark-safe" data-ev-normal="${safeId}" data-ev-src="${safeSrc}" data-ev-dst="${safeDst}" data-ev-port="${safePort}" data-ev-proc="${safeProc}" style="font-size:0.66rem;padding:1px 4px;">MARK NORMAL</button>`;
       detailsLine = `<div class="matrix-line" style="margin-top:2px;"><span>${lossStr}</span><div>${explainBtn}${blockBtn}${actionBtn}</div></div>`;
     }
 
@@ -233,8 +243,14 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
         ).join('') + `</div>`;
     }
 
+    const hitCount = event.hitCount || 1;
+    const peakMseVal = Number(event.peakMse || event.reconstruction_error || 0).toFixed(2);
+    const groupBadge = hitCount > 1
+      ? `<span class="group-hit-pill" style="font-size:0.62rem;font-family:var(--font-mono);font-weight:700;color:#ffb300;background:rgba(255,179,0,0.14);border:1px solid rgba(255,179,0,0.42);padding:0 5px;border-radius:999px;margin-right:4px;white-space:nowrap;">${escapeHtml(`x${hitCount}`)} ${escapeHtml(`Peak L:${peakMseVal}`)}</span>`
+      : '';
+
     return `<div id="stream-item-${safeIdAttr}" class="${cls.trim()}" data-ev-select="${safeIdAttr}">
-      <div class="matrix-line" style="font-weight:700;opacity:0.7;"><span>&gt; ${safeTime}${localTag}</span><span>${statusStr}</span></div>
+      <div class="matrix-line" style="font-weight:700;opacity:0.7;"><span>&gt; ${safeTime}${localTag}</span><span style="display:inline-flex;align-items:center;gap:2px;flex-shrink:0;">${groupBadge}${statusStr}</span></div>
       <div class="matrix-line"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block;" title="${srcDisplay} -&gt; ${dstDisplay}:${safePortNum}">${procBadge}${srcDisplay} &rarr; ${dstDisplay}:${safePortNum}</span></div>
       ${devBadges}
       ${detailsLine}
@@ -258,8 +274,18 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
   container.querySelectorAll<HTMLButtonElement>('button[data-ev-normal]').forEach(btn => {
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      (window as any).retrainNormalFlow?.(btn.dataset.evSrc || '', btn.dataset.evDst || '', Number(btn.dataset.evPort) || 0);
-      (window as any).markStreamEventSafe?.(btn.dataset.evNormal || '');
+      const evId = btn.dataset.evNormal || '';
+      const src = btn.dataset.evSrc || '';
+      const dst = btn.dataset.evDst || '';
+      const port = Number(btn.dataset.evPort) || 0;
+      const proc = btn.dataset.evProc || '';
+      const evObj = state.streamEvents?.find(e => e.id === evId);
+      if (typeof (window as any).markNormalUnified === 'function') {
+        (window as any).markNormalUnified(src, dst, port, proc || evObj?.process_name || '');
+      } else {
+        (window as any).retrainNormalFlow?.(src, dst, port, evObj?.raw_features || undefined, proc || evObj?.process_name || undefined);
+      }
+      (window as any).markStreamEventSafe?.(evId);
     });
   });
 }

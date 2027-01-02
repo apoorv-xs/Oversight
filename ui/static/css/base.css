@@ -61,23 +61,59 @@ body::after {
     100% { transform: translate(-120px, -80px) scale(1.15); }
 }
 
-/* Custom Ultra-Thin Modern Scrollbars for HUD Panels */
-::-webkit-scrollbar {
-    width: 4px;
-    height: 4px;
+/* Custom Sleek Dark Scrollbars for HUD Panels */
+html,
+body,
+#anomalyStreamList,
+#aiStreamList,
+#activeFlowsList,
+.conn-table-scroll,
+#notifList,
+.scanner-body {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
 }
 
-::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.01);
+::-webkit-scrollbar,
+#anomalyStreamList::-webkit-scrollbar,
+#aiStreamList::-webkit-scrollbar,
+#activeFlowsList::-webkit-scrollbar,
+.conn-table-scroll::-webkit-scrollbar,
+#notifList::-webkit-scrollbar,
+.scanner-body::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
 }
 
-::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.15);
-    border-radius: 4px;
+::-webkit-scrollbar-track,
+#anomalyStreamList::-webkit-scrollbar-track,
+#aiStreamList::-webkit-scrollbar-track,
+#activeFlowsList::-webkit-scrollbar-track,
+.conn-table-scroll::-webkit-scrollbar-track,
+#notifList::-webkit-scrollbar-track,
+.scanner-body::-webkit-scrollbar-track {
+    background: transparent;
 }
 
-::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.4);
+::-webkit-scrollbar-thumb,
+#anomalyStreamList::-webkit-scrollbar-thumb,
+#aiStreamList::-webkit-scrollbar-thumb,
+#activeFlowsList::-webkit-scrollbar-thumb,
+.conn-table-scroll::-webkit-scrollbar-thumb,
+#notifList::-webkit-scrollbar-thumb,
+.scanner-body::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.28);
+    border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover,
+#anomalyStreamList::-webkit-scrollbar-thumb:hover,
+#aiStreamList::-webkit-scrollbar-thumb:hover,
+#activeFlowsList::-webkit-scrollbar-thumb:hover,
+.conn-table-scroll::-webkit-scrollbar-thumb:hover,
+#notifList::-webkit-scrollbar-thumb:hover,
+.scanner-body::-webkit-scrollbar-thumb:hover {
+    background: rgba(148, 163, 184, 0.48);
 }
 
 body.panic-mode {

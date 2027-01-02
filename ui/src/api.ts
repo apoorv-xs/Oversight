@@ -3,7 +3,7 @@ import { trackFlow, prependToStream } from './ui/core';
 import { showAnomalyToast, showSystemToast, addToNotificationHistory, clearDashboardUi } from './ui/notifications';
 import { renderStreamList, updatePanelDots } from './ui/render';
 import { addGlobeArc, syncGlobeTheme, updateGlobeData } from './globe';
-import { pushTableRow, getFilteredRows, type TableDriver } from './ui/table';
+import { pushTableRow, getFilteredRows, renderAllowlistPanel, type TableDriver } from './ui/table';
 import { audio } from './audio';
 import { heartbeatViz } from './heartbeat';
 import { confidenceViz } from './confidence';
@@ -107,19 +107,23 @@ export function getAllowlistEntries(): AllowlistStore {
   };
 }
 
-export async function addAllowlistEntry(kind: 'process' | 'ip', value: string): Promise<void> {
+export async function addAllowlistEntry(
+  kind: 'process' | 'ip',
+  value: string,
+  silent = false
+): Promise<void> {
   const norm = value.trim();
   if (!norm) return;
   if (kind === 'process') {
     if (norm.length > 64) {
-      showSystemToast('ALLOWLIST VALIDATION', 'Process name must be 64 characters or fewer.', true);
+      if (!silent) showSystemToast('ALLOWLIST VALIDATION', 'Process name must be 64 characters or fewer.', true);
       return;
     }
     const lc = norm.toLowerCase();
     if (!localAllowlist.processes.includes(lc)) localAllowlist.processes.push(lc);
   } else {
     if (!isValidIpOrCidr(norm)) {
-      showSystemToast('ALLOWLIST VALIDATION', `Invalid IP/CIDR entry: ${norm.slice(0, 48)}`, true);
+      if (!silent) showSystemToast('ALLOWLIST VALIDATION', `Invalid IP/CIDR entry: ${norm.slice(0, 48)}`, true);
       return;
     }
     if (!localAllowlist.ip_entries.includes(norm)) localAllowlist.ip_entries.push(norm);
@@ -131,21 +135,33 @@ export async function addAllowlistEntry(kind: 'process' | 'ip', value: string): 
       const { invoke } = await import('@tauri-apps/api/core');
       await invoke('add_allowlist_rule', { kind, value: norm });
     } catch (e) {
-      showSystemToast('ALLOWLIST ERROR', String(e), true);
+      if (!silent) showSystemToast('ALLOWLIST ERROR', String(e), true);
       return;
     }
   }
-  showSystemToast('ALLOWLIST UPDATED', `Added ${kind}: ${norm}`, false);
+  if (!silent) showSystemToast('ALLOWLIST UPDATED', `Added ${kind}: ${norm}`, false);
 }
 
 export async function removeAllowlistEntry(kind: 'process' | 'ip', value: string): Promise<void> {
   const norm = value.trim();
+  const lc = norm.toLowerCase();
   if (kind === 'process') {
-    localAllowlist.processes = localAllowlist.processes.filter((p) => p !== norm.toLowerCase());
+    localAllowlist.processes = localAllowlist.processes.filter((p) => p !== lc);
+    for (let i = wasmWhitelist.length - 1; i >= 0; i--) {
+      if (wasmWhitelist[i].src.trim().toLowerCase() === lc) wasmWhitelist.splice(i, 1);
+    }
+    state.whitelist = state.whitelist.filter((w) => w.src.trim().toLowerCase() !== lc);
   } else {
     localAllowlist.ip_entries = localAllowlist.ip_entries.filter((ip) => ip !== norm);
+    for (let i = wasmWhitelist.length - 1; i >= 0; i--) {
+      if (ipMatchesAllowlistEntry(wasmWhitelist[i].dst, norm)) wasmWhitelist.splice(i, 1);
+    }
+    state.whitelist = state.whitelist.filter((w) => !ipMatchesAllowlistEntry(w.dst, norm));
   }
   saveLocalAllowlist();
+
+  const safeEl = document.getElementById('aiSafeFlows');
+  if (safeEl) safeEl.innerText = String(Math.max(state.whitelist.length, wasmWhitelist.length));
 
   if (isTauri) {
     try {
@@ -157,9 +173,18 @@ export async function removeAllowlistEntry(kind: 'process' | 'ip', value: string
   }
 }
 
-function isFlowAllowlisted(proc: string, dst: string): boolean {
-  if (localAllowlist.processes.includes(proc.toLowerCase())) return true;
-  return localAllowlist.ip_entries.some((entry) => ipMatchesAllowlistEntry(dst, entry));
+function isFlowAllowlisted(proc: string, dst: string, src?: string, dport?: number): boolean {
+  const procLc = (proc || '').trim().toLowerCase();
+  if (procLc && localAllowlist.processes.includes(procLc)) return true;
+  if (localAllowlist.ip_entries.some((entry) => ipMatchesAllowlistEntry(dst, entry))) return true;
+  const checkList = (list: Array<{ src: string; dst: string; dport: number }>) =>
+    list.some((w) => {
+      if (typeof dport === 'number' && w.dst === dst && w.dport === dport) return true;
+      if (src && typeof dport === 'number' && w.src === src && w.dst === dst && w.dport === dport) return true;
+      if (procLc && w.src.trim().toLowerCase() === procLc && w.dst === dst) return true;
+      return false;
+    });
+  return checkList(wasmWhitelist) || checkList(state.whitelist || []);
 }
 
 function mapFlow(f: TelemetryFlow) {
@@ -308,7 +333,7 @@ function applyTick(tick: TelemetryTick): void {
     wasmFeatureCache.set(`${raw.src}|${raw.dst}|${raw.dport}`, raw.raw_features);
     if (wasmFeatureCache.size > 256) wasmFeatureCache.clear();
 
-    const allowed = isFlowAllowlisted(raw.process_name, raw.dst);
+    const allowed = isFlowAllowlisted(raw.process_name, raw.dst, raw.src, raw.dport);
     const effectiveAnomaly = !allowed && raw.is_anomaly;
 
     pushTableRow({
@@ -485,12 +510,12 @@ export async function initSocketEvents(): Promise<void> {
     });
     await listen<any>('model-hotswapped', (event) => {
       const payload = event.payload;
-      triggerThemeFlash('retraining-mode', 4500);
-      audio.playPing();
-      const note = payload.swapped
-        ? `MSE ${Number(payload.old_mse || 0).toFixed(4)} -> ${Number(payload.new_mse || 0).toFixed(4)} (${payload.label})`
-        : payload.rejected_reason || 'Update rejected by holdout gate';
-      showSystemToast(payload.swapped ? 'MODEL HOT-SWAPPED' : 'RETRAIN REJECTED', note, !payload.swapped);
+      if (payload?.swapped) {
+        triggerThemeFlash('retraining-mode', 4500);
+        audio.playPing();
+        const note = `MSE ${Number(payload.old_mse || 0).toFixed(4)} -> ${Number(payload.new_mse || 0).toFixed(4)} (${payload.label})`;
+        showSystemToast('MODEL HOT-SWAPPED', note, false);
+      }
     });
     updateBackgroundStats();
   } else {
@@ -708,45 +733,89 @@ export async function retrainNormalFlow(
   src: string,
   dst: string,
   dport: number,
-  rawFeatures?: number[]
+  rawFeatures?: number[],
+  processName?: string
 ): Promise<RetrainResult | null> {
+  const cleanProc = (processName || '').trim();
+  const useProcessRule = cleanProc.length > 0 && cleanProc.length <= 64;
+  const useIpRule = !useProcessRule && isValidIpOrCidr(dst) && !isProtectedLocalIp(dst);
+  const wlSrc = cleanProc || src;
+
+  // 1. Immediately persist deterministic allowlist rule (silent to avoid duplicate toast)
+  if (useProcessRule) {
+    void addAllowlistEntry('process', cleanProc, true);
+  } else if (useIpRule) {
+    void addAllowlistEntry('ip', dst, true);
+  }
+
+  // 2. Ensure rule is reflected immediately in both wasmWhitelist and state.whitelist
+  const existsInWasm = wasmWhitelist.some((w) => w.src === wlSrc && w.dst === dst && w.dport === dport);
+  if (!existsInWasm) {
+    wasmWhitelist.push({ src: wlSrc, dst, dport });
+  }
+  const existsInState = state.whitelist.some((w) => w.src === wlSrc && w.dst === dst && w.dport === dport);
+  if (!existsInState) {
+    state.whitelist = [...state.whitelist, { src: wlSrc, dst, dport }];
+  }
+
+  // 3. Immediately resolve/remove matching grouped card(s) from state.streamEvents
+  const beforeLen = state.streamEvents.length;
+  state.streamEvents = state.streamEvents.filter(
+    (ev: any) => !((ev.dst === dst && ev.dport === dport) || (ev.src === src && ev.dst === dst && ev.dport === dport))
+  );
+  const removedCount = beforeLen - state.streamEvents.length;
+
+  const anomalyEl = document.getElementById('aiAnomalies');
+  if (anomalyEl) {
+    const currentAnom = parseInt(anomalyEl.innerText || '0', 10) || 0;
+    const nextAnom = Math.max(0, currentAnom - (removedCount > 0 ? removedCount : 1));
+    anomalyEl.innerText = String(nextAnom);
+  }
+  const safeEl = document.getElementById('aiSafeFlows');
+  if (safeEl) {
+    safeEl.innerText = String(Math.max(state.whitelist.length, wasmWhitelist.length));
+  }
+
+  renderStreamList();
+  renderAllowlistPanel();
+  updatePanelDots();
+
+  // 4. Single clear confirmation toast
+  const label = cleanProc || dst || `${src}:${dport}`;
+  showSystemToast('WHITELISTED & RESOLVED', `Marked normal & added to Whitelist (${label} -> ${dst}).`, false);
+  if (audio.isEnabled) audio.playPing();
+
+  // 5. Run replay-guarded Adam retraining in the background (never show red error on holdout rejection)
   try {
     if (isTauri) {
-      const { invoke } = await import('@tauri-apps/api/core');
-      await invoke('retrain_normal_flow', {
-        src,
-        dst,
-        dport,
-        features: rawFeatures && rawFeatures.length === 14 ? rawFeatures : null,
-      });
+      void (async () => {
+        try {
+          const { invoke } = await import('@tauri-apps/api/core');
+          await invoke('retrain_normal_flow', {
+            src,
+            dst,
+            dport,
+            features: rawFeatures && rawFeatures.length === 14 ? rawFeatures : null,
+          });
+        } catch {
+          // Whitelist rule already resolved this flow cleanly; suppress holdout rejection error toast.
+        }
+      })();
       return null;
     }
+
     const eng = await ensureWasmEngine();
     const cached =
       rawFeatures && rawFeatures.length === 14
         ? rawFeatures
         : wasmFeatureCache.get(`${src}|${dst}|${dport}`) || [];
     const res = JSON.parse(eng.retrain_normal_flow(JSON.stringify(cached))) as RetrainResult;
-    if (!wasmWhitelist.some((w) => w.src === src && w.dst === dst && w.dport === dport)) {
-      wasmWhitelist.push({ src, dst, dport });
-    }
-    state.whitelist = [...wasmWhitelist];
-    const safeEl = document.getElementById('aiSafeFlows');
-    if (safeEl) safeEl.innerText = String(wasmWhitelist.length);
-
-    triggerThemeFlash('retraining-mode', 4500);
-    if (audio.isEnabled) audio.playPing();
-    showSystemToast(
-      res.swapped ? 'WASM MODEL HOT-SWAPPED' : 'RETRAIN REJECTED',
-      res.swapped
-        ? `MSE ${res.old_mse.toFixed(4)} -> ${res.new_mse.toFixed(4)} (threshold ${res.threshold.toFixed(4)})`
-        : res.rejected_reason || 'Holdout gate rejected update',
-      !res.swapped
-    );
     (window as any).__LAST_WASM_HOTSWAP__ = res;
+    if (res.swapped) {
+      triggerThemeFlash('retraining-mode', 4500);
+    }
     return res;
-  } catch (e) {
-    showSystemToast('RETRAIN FAILED', String(e), true);
+  } catch {
     return null;
   }
 }
@@ -797,13 +866,47 @@ export async function fetchWhitelistEntries(): Promise<Array<{ src: string; dst:
 }
 
 export async function removeWhitelistRule(src: string, dst: string, dport: number): Promise<void> {
+  const srcLc = (src || '').trim().toLowerCase();
+  const dstNorm = (dst || '').trim();
+
   if (isTauri) {
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('remove_whitelist', { src, dst, dport });
-  } else {
-    const idx = wasmWhitelist.findIndex((w) => w.src === src && w.dst === dst && w.dport === dport);
-    if (idx >= 0) wasmWhitelist.splice(idx, 1);
   }
+
+  for (let i = wasmWhitelist.length - 1; i >= 0; i--) {
+    if (wasmWhitelist[i].src === src && wasmWhitelist[i].dst === dst && wasmWhitelist[i].dport === dport) {
+      wasmWhitelist.splice(i, 1);
+    }
+  }
+  state.whitelist = state.whitelist.filter(
+    (w) => !(w.src === src && w.dst === dst && w.dport === dport)
+  );
+
+  // Keep localAllowlist consistent when deleting from WHITELIST MANAGER
+  if (srcLc && localAllowlist.processes.includes(srcLc)) {
+    localAllowlist.processes = localAllowlist.processes.filter((p) => p !== srcLc);
+    if (isTauri) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('remove_allowlist_entry', { kind: 'process', value: src.trim() });
+      } catch { /* ignore */ }
+    }
+  }
+  if (dstNorm && localAllowlist.ip_entries.includes(dstNorm)) {
+    localAllowlist.ip_entries = localAllowlist.ip_entries.filter((ip) => ip !== dstNorm);
+    if (isTauri) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('remove_allowlist_entry', { kind: 'ip', value: dstNorm });
+      } catch { /* ignore */ }
+    }
+  }
+  saveLocalAllowlist();
+
+  const safeEl = document.getElementById('aiSafeFlows');
+  if (safeEl) safeEl.innerText = String(Math.max(state.whitelist.length, wasmWhitelist.length));
+  renderAllowlistPanel();
 }
 
 export async function fetchHostAudit(): Promise<any> {
@@ -929,6 +1032,11 @@ export const _fmtTime = formatTimestampToTimeStr;
 };
 (window as any).hideToTray = () => hideToTray();
 (window as any).blockIp30m = (ip: string) => blockIp30m(ip);
-(window as any).retrainNormalFlow = (src: string, dst: string, dport: number) =>
-  retrainNormalFlow(src, dst, dport);
+(window as any).retrainNormalFlow = (
+  src: string,
+  dst: string,
+  dport: number,
+  rawFeatures?: number[],
+  processName?: string
+) => retrainNormalFlow(src, dst, dport, rawFeatures, processName);
 (window as any).exportSecurityDossier = () => exportSecurityDossier();

@@ -208,7 +208,19 @@ export function renderTableView(): void {
       ? 'Retrain model on this flow as benign'
       : (r.is_allowlisted ? 'Already allowlisted' : 'Already normal');
     if (canMarkNormal) {
-      btnNormal.addEventListener('click', () => retrainNormalFlow(r.src, r.dst, r.dport));
+      btnNormal.addEventListener('click', () => {
+        void retrainNormalFlow(r.src, r.dst, r.dport, r.raw_features, r.process_name);
+        for (const row of rows) {
+          const sameProc = Boolean(r.process_name) && row.process_name === r.process_name;
+          const sameEndpoint = row.dst === r.dst && row.dport === r.dport;
+          if (sameProc || sameEndpoint) {
+            row.is_allowlisted = true;
+            row.is_anomaly = false;
+          }
+        }
+        renderAllowlistPanel();
+        renderTableView();
+      });
     }
 
     const btnAllow = document.createElement('button');

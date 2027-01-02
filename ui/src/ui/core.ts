@@ -109,22 +109,84 @@ setInterval(() => {
 
 export function prependToStream(data: any, isAnomaly: boolean): void {
   if (!state.streamEvents) state.streamEvents = [];
-  state.streamEvents.unshift({
-    id: `stream-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    src: data.src,
-    src_host: data.src_host,
-    dst: data.dst,
-    dst_host: data.dst_host,
-    dport: data.dport,
-    isAnomaly,
-    isSafe: false,
-    time: data.timestamp ? formatTimestampToTimeStr(data.timestamp) : nowTimeStr(),
-    timestamp: data.timestamp || new Date().toISOString(),
-    reconstruction_error: data.reconstruction_error || data.error || null,
-    feature_contributions: data.feature_contributions || undefined,
-    top_deviations: data.top_deviations || undefined,
-    raw_features: data.raw_features || null,
-  });
+  const mse = Number(data.reconstruction_error || data.error || 0);
+
+  if (isAnomaly) {
+    const groupKey = `${data.process_name || data.src_host || data.src}|${data.dst}|${data.dport}`;
+    const existingIdx = state.streamEvents.findIndex(e => {
+      if (!e.isAnomaly || e.isSafe) return false;
+      const eKey = e.groupKey || `${e.process_name || e.src_host || e.src}|${e.dst}|${e.dport}`;
+      return eKey === groupKey;
+    });
+
+    if (existingIdx !== -1) {
+      const existing = state.streamEvents.splice(existingIdx, 1)[0];
+      existing.hitCount = (existing.hitCount || 1) + 1;
+      existing.peakMse = Math.max(
+        existing.peakMse || Number(existing.reconstruction_error || 0),
+        mse
+      );
+      existing.reconstruction_error = Number(
+        data.reconstruction_error || data.error || existing.reconstruction_error || 0
+      );
+      existing.time = nowTimeStr();
+      existing.timestamp = data.timestamp || new Date().toISOString();
+      existing.groupKey = groupKey;
+      if (data.process_name) existing.process_name = data.process_name;
+      if (data.src_host) existing.src_host = data.src_host;
+      if (data.dst_host) existing.dst_host = data.dst_host;
+      if (data.stage) existing.stage = data.stage;
+      if (data.is_blocklist !== undefined) existing.is_blocklist = data.is_blocklist;
+      if (data.feature_contributions) existing.feature_contributions = data.feature_contributions;
+      if (data.top_deviations) existing.top_deviations = data.top_deviations;
+      if (data.raw_features) existing.raw_features = data.raw_features;
+      state.streamEvents.unshift(existing);
+    } else {
+      state.streamEvents.unshift({
+        id: `stream-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        src: data.src,
+        src_host: data.src_host,
+        dst: data.dst,
+        dst_host: data.dst_host,
+        dport: data.dport,
+        isAnomaly: true,
+        isSafe: false,
+        process_name: data.process_name,
+        stage: data.stage,
+        is_blocklist: data.is_blocklist,
+        time: data.timestamp ? formatTimestampToTimeStr(data.timestamp) : nowTimeStr(),
+        timestamp: data.timestamp || new Date().toISOString(),
+        reconstruction_error: mse || null,
+        feature_contributions: data.feature_contributions || undefined,
+        top_deviations: data.top_deviations || undefined,
+        raw_features: data.raw_features || null,
+        hitCount: 1,
+        peakMse: mse,
+        groupKey,
+      });
+    }
+  } else {
+    state.streamEvents.unshift({
+      id: `stream-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      src: data.src,
+      src_host: data.src_host,
+      dst: data.dst,
+      dst_host: data.dst_host,
+      dport: data.dport,
+      isAnomaly: false,
+      isSafe: false,
+      process_name: data.process_name,
+      stage: data.stage,
+      is_blocklist: data.is_blocklist,
+      time: data.timestamp ? formatTimestampToTimeStr(data.timestamp) : nowTimeStr(),
+      timestamp: data.timestamp || new Date().toISOString(),
+      reconstruction_error: mse || null,
+      feature_contributions: data.feature_contributions || undefined,
+      top_deviations: data.top_deviations || undefined,
+      raw_features: data.raw_features || null,
+    });
+  }
+
   if (state.streamEvents.length > 100) state.streamEvents.pop();
   import('./render').then(m => m.renderStreamList());
 }
