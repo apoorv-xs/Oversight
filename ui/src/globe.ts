@@ -1,5 +1,5 @@
 import { state } from './state';
-import { makeId, nowTimeStr, getGlobalArcs, getSelectedFlowEndpoints, checkIsLocalIp, checkIsLocalConnection } from './utils';
+import { makeId, nowTimeStr, getGlobalArcs, getSelectedFlowEndpoints, checkIsLocalIp, checkIsLocalConnection, escapeHtml } from './utils';
 import type { GlobeArc } from './types';
 import Globe from 'globe.gl';
 import * as THREE from 'three';
@@ -107,6 +107,12 @@ function projectEquirect(lng: number, lat: number, w = 960, h = 480): [number, n
   const x = ((lng + 180) / 360) * w;
   const y = ((90 - lat) / 180) * h;
   return [x, y];
+}
+
+function computeOrbitalAltitude(startLat: number, startLng: number, endLat: number, endLng: number): number {
+  const { distance } = getMidpointAndDistance(startLat, startLng, endLat, endLng);
+  const frac = Math.min(1, Math.max(0, distance / Math.PI));
+  return 0.14 + Math.pow(frac, 0.85) * 0.5;
 }
 
 function buildSvgPathFromRings(rings: number[][][]): string {
@@ -429,17 +435,25 @@ export function updateGlobeData(): void {
       }
     });
 
-    const labelsArray = Array.from(uniqueLabels.values());
+    const destLabels = Array.from(uniqueLabels.values())
+      .sort((a, b) => {
+        if (a.isAnomaly !== b.isAnomaly) return a.isAnomaly ? -1 : 1;
+        return (b.flowCount || 0) - (a.flowCount || 0);
+      })
+      .slice(0, 5);
     const activeAnomalyCount = renderArcs.filter(a => a.isAnomaly).length;
     const hasAnomaly = activeAnomalyCount > 0;
 
-    labelsArray.push({
-      lat: state.userLat,
-      lng: state.userLng,
-      text: 'HOME_NODE',
-      isAnomaly: hasAnomaly,
-      flowCount: renderArcs.length,
-    });
+    const labelsArray = [
+      {
+        lat: state.userLat,
+        lng: state.userLng,
+        text: 'HOME_NODE',
+        isAnomaly: hasAnomaly,
+        flowCount: renderArcs.length,
+      },
+      ...destLabels,
+    ];
 
     // Theme priority: active retraining-mode (violet) and audit-mode (electric blue)
     // must never be overwritten by panic-mode even when activeAnomalyCount >= 3.
@@ -458,7 +472,8 @@ export function updateGlobeData(): void {
       .filter(l => l.isAnomaly || l.text === 'HOME_NODE')
       .map(l => ({ lat: l.lat, lng: l.lng, isAnomaly: l.isAnomaly }));
 
-    state.globeWorld!.labelsData(labelsArray);
+    state.globeWorld!.labelsData([]);
+    state.globeWorld!.htmlElementsData(labelsArray);
     state.globeWorld!.ringsData(rings);
     syncGlobeTheme();
 
@@ -552,23 +567,29 @@ export function initGlobeViz(): void {
       .polygonLabel(() => '')
       .pointOfView({ lat: state.userLat, lng: state.userLng, altitude: 1.9 })
       .arcColor((d: any) => d.baseColor)
-      .arcAltitude((d: any) => d.altitude || 0.34)
+      .arcAltitude((d: any) => computeOrbitalAltitude(d.startLat, d.startLng, d.endLat, d.endLng))
+      .arcCurveResolution(64)
+      .arcCircularResolution(6)
       .arcDashLength((d: any) => d.isAnomaly ? 0.55 : 0.42)
       .arcDashGap((d: any) => d.isAnomaly ? 0.2 : 0.18)
       .arcDashAnimateTime((d: any) => d.isAnomaly ? 1100 : 2200)
-      .arcStroke((d: any) => d.isAnomaly ? 0.72 : 0.48)
+      .arcStroke((d: any) => d.isAnomaly ? 0.95 : 0.55)
       .arcsTransitionDuration(0)
       .arcLabel((d: any) => {
-        const proc = d.process_name || 'net-flow';
-        const city = d.srcCity || 'Unknown';
-        const cc = d.country || '';
+        const proc = escapeHtml(d.process_name || 'net-flow');
+        const dst = escapeHtml(d.dst || '');
+        const city = escapeHtml(d.srcCity || 'Unknown');
+        const cc = escapeHtml(d.country || '');
         const loc = cc ? `${city}, ${cc}` : city;
+        const port = Number(d.dport) || 0;
+        const proto = d.proto === 17 ? 'UDP' : (d.proto === 1 ? 'ICMP' : 'TCP');
         const mse = typeof d.mse === 'number' ? d.mse.toFixed(4) : '0.0000';
-        const stage = d.stage || (d.isAnomaly ? 'Stage 2' : 'Normal');
+        const stage = escapeHtml(d.stage || (d.isAnomaly ? 'Stage 2' : 'Normal'));
         const color = d.isAnomaly ? '#ef4444' : '#5ec7c0';
-        return `<div style="background:rgba(6,11,18,0.92);border:1px solid ${color};padding:8px 12px;border-radius:6px;font-family:'Courier New',monospace;font-size:11px;color:#e2e8f0;">
-          <div style="color:${color};font-weight:700;margin-bottom:3px;">${proc} &rarr; ${d.dst}</div>
-          <div>Location: ${loc}</div>
+        return `<div style="background:rgba(6,11,18,0.92);border:1px solid ${color};padding:8px 12px;border-radius:6px;font-family:var(--font-mono,monospace);font-size:11px;color:#f1f5f9;box-shadow:0 8px 24px rgba(0,0,0,0.65);backdrop-filter:blur(8px);">
+          <div style="color:${color};font-weight:700;margin-bottom:3px;">${proc} &rarr; ${dst}</div>
+          <div>City: ${loc}</div>
+          <div>Port/Proto: ${port} / ${proto}</div>
           <div>MSE: ${mse} | ${stage}</div>
         </div>`;
       })
@@ -577,22 +598,18 @@ export function initGlobeViz(): void {
         const primary = flows[0];
         if ((window as any).selectFlow) (window as any).selectFlow(primary.id);
       })
-      .labelText('text')
-      .labelSize((d: any) => d.text === 'HOME_NODE' ? 1.1 : (d.isAnomaly ? 1.15 : 0.85))
-      .labelDotRadius((d: any) => d.text === 'HOME_NODE' ? 0.55 : 0.35)
-      .labelColor((d: any) => d.text === 'HOME_NODE' ? '#5ec7c0' : (d.isAnomaly ? '#ef4444' : '#e2e8f0'))
-      .labelResolution(4)
-      .labelAltitude(0.025)
-      .onLabelClick((lbl: any) => {
-        if (lbl?.text === 'HOME_NODE') {
-          const cur = `${state.userLat.toFixed(2)}, ${state.userLng.toFixed(2)}`;
-          const raw = window.prompt('Pin local HOME_NODE coordinates (lat, lng):', cur);
-          if (!raw) return;
-          const parts = raw.split(',').map((s) => parseFloat(s.trim()));
-          if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && Math.abs(parts[0]) <= 90 && Math.abs(parts[1]) <= 180) {
-            setHomeCoords(parts[0], parts[1]);
-          }
-        }
+      .htmlElementsData([])
+      .htmlAltitude(0.03)
+      .htmlElement((d: any) => {
+        const el = document.createElement('div');
+        const isHome = d.text === 'HOME_NODE';
+        const border = isHome
+          ? 'rgba(94, 199, 192, 0.7)'
+          : (d.isAnomaly ? 'rgba(239, 68, 68, 0.75)' : 'rgba(56, 189, 248, 0.45)');
+        const accent = isHome ? '#5ec7c0' : (d.isAnomaly ? '#f87171' : '#f1f5f9');
+        el.textContent = String(d.text || '');
+        el.style.cssText = `background:rgba(6,11,18,0.86);border:1px solid ${border};color:${accent};font-size:11px;font-weight:600;padding:2px 6px;border-radius:4px;pointer-events:none;white-space:nowrap;text-shadow:0 1px 2px #000;letter-spacing:0.03em;box-shadow:0 2px 8px rgba(0,0,0,0.6);`;
+        return el;
       })
       .ringColor((d: any) => d.isAnomaly ? '#ef4444' : '#5ec7c0')
       .ringMaxRadius((d: any) => d.isAnomaly ? 10 : 3.5)
