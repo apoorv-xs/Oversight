@@ -590,11 +590,7 @@ export function initGlobeViz(): void {
           if (!raw) return;
           const parts = raw.split(',').map((s) => parseFloat(s.trim()));
           if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1]) && Math.abs(parts[0]) <= 90 && Math.abs(parts[1]) <= 180) {
-            state.userLat = parts[0];
-            state.userLng = parts[1];
-            try { localStorage.setItem('oversight_home_coords', JSON.stringify({ lat: parts[0], lng: parts[1] })); } catch { /* ignore */ }
-            state.globeWorld?.pointOfView({ lat: state.userLat, lng: state.userLng, altitude: 1.9 }, 800);
-            updateGlobeData();
+            setHomeCoords(parts[0], parts[1]);
           }
         }
       })
@@ -806,4 +802,14 @@ export function triggerGlobeTransition(pov: { lat: number; lng: number; altitude
   state.isGlobeTransitioning = true;
   state.globeWorld.pointOfView(pov, duration);
   setTimeout(() => { state.isGlobeTransitioning = false; }, duration + 100);
+}
+
+export function setHomeCoords(lat: number, lng: number): void {
+  state.userLat = lat;
+  state.userLng = lng;
+  try {
+    localStorage.setItem('oversight_home_coords', JSON.stringify({ lat, lng }));
+  } catch { /* ignore */ }
+  state.globeWorld?.pointOfView({ lat: state.userLat, lng: state.userLng, altitude: 1.9 }, 800);
+  updateGlobeData();
 }

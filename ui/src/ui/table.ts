@@ -1,6 +1,7 @@
 /* Searchable Connections & Alerts Table + Model/Firewall Safety Drawer */
 
 import { state } from '../state';
+import { setHomeCoords } from '../globe';
 import { isValidIpOrCidr, isProtectedLocalIp } from '../utils';
 import { showSystemToast } from './notifications';
 import {
@@ -351,6 +352,42 @@ export function initConnectionsDrawer(): void {
   const emBtn = document.getElementById('btnEmergencyUnblock');
   if (emBtn && !isTauri) {
     emBtn.style.display = 'none';
+  }
+
+  const homeInput = document.getElementById('homeCoordsInput') as HTMLInputElement | null;
+  const homeSaveBtn = document.getElementById('btnSaveHomeCoords') as HTMLButtonElement | null;
+  if (homeInput) {
+    try {
+      const saved = localStorage.getItem('oversight_home_coords');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Number.isFinite(parsed?.lat) && Number.isFinite(parsed?.lng)) {
+          homeInput.value = `${Number(parsed.lat).toFixed(2)}, ${Number(parsed.lng).toFixed(2)}`;
+        }
+      } else {
+        homeInput.value = `${state.userLat.toFixed(2)}, ${state.userLng.toFixed(2)}`;
+      }
+    } catch {
+      homeInput.value = `${state.userLat.toFixed(2)}, ${state.userLng.toFixed(2)}`;
+    }
+  }
+  if (homeSaveBtn && homeInput) {
+    homeSaveBtn.addEventListener('click', () => {
+      const parts = homeInput.value.split(',').map((s) => parseFloat(s.trim()));
+      if (
+        parts.length === 2 &&
+        Number.isFinite(parts[0]) &&
+        Number.isFinite(parts[1]) &&
+        Math.abs(parts[0]) <= 90 &&
+        Math.abs(parts[1]) <= 180
+      ) {
+        setHomeCoords(parts[0], parts[1]);
+        homeInput.value = `${parts[0].toFixed(2)}, ${parts[1].toFixed(2)}`;
+        showSystemToast('HOME NODE SAVED', `Pinned HOME_NODE to ${homeInput.value}.`, false);
+      } else {
+        showSystemToast('HOME COORDS INVALID', 'Enter valid lat, lng (e.g. 12.97, 77.59).', true);
+      }
+    });
   }
 
   // Expose table controls globally for inline handlers

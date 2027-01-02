@@ -145,8 +145,8 @@ impl TrafficSimulator {
                 SimulatedFlow {
                     class,
                     key: FlowKey {
-                        src: IpAddr::V4(Ipv4Addr::new(198, 51, 100, src_host)),
-                        dst: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 10)),
+                        src: IpAddr::V4(Ipv4Addr::new(10, 0, 0, src_host)),
+                        dst: IpAddr::V4(Ipv4Addr::new(198, 51, 100, 45)),
                         sport,
                         dport,
                         proto: 6,
@@ -176,8 +176,8 @@ impl TrafficSimulator {
                 SimulatedFlow {
                     class,
                     key: FlowKey {
-                        src: IpAddr::V4(Ipv4Addr::new(203, 0, 113, src_host)),
-                        dst: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 10)),
+                        src: IpAddr::V4(Ipv4Addr::new(10, 0, 0, src_host)),
+                        dst: IpAddr::V4(Ipv4Addr::new(203, 0, 113, 113)),
                         sport: 0,
                         dport: 0,
                         proto: 1,
@@ -208,8 +208,8 @@ impl TrafficSimulator {
                 SimulatedFlow {
                     class,
                     key: FlowKey {
-                        src: IpAddr::V4(Ipv4Addr::new(198, 51, 100, src_host)),
-                        dst: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 20)),
+                        src: IpAddr::V4(Ipv4Addr::new(10, 0, 0, src_host)),
+                        dst: IpAddr::V4(Ipv4Addr::new(185, 220, 101, 1)),
                         sport,
                         dport,
                         proto: 6,

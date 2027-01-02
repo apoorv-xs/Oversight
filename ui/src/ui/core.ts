@@ -112,16 +112,20 @@ export function prependToStream(data: any, isAnomaly: boolean): void {
   const mse = Number(data.reconstruction_error || data.error || 0);
 
   if (isAnomaly) {
-    const groupKey = `${data.process_name || data.src_host || data.src}|${data.dst}|${data.dport}`;
+    const portNum = Number(data.dport) || 0;
+    const groupKey = `${data.process_name || data.src_host || data.src}|${data.dst}`;
     const existingIdx = state.streamEvents.findIndex(e => {
       if (!e.isAnomaly || e.isSafe) return false;
-      const eKey = e.groupKey || `${e.process_name || e.src_host || e.src}|${e.dst}|${e.dport}`;
+      const eKey = e.groupKey || `${e.process_name || e.src_host || e.src}|${e.dst}`;
       return eKey === groupKey;
     });
 
     if (existingIdx !== -1) {
       const existing = state.streamEvents.splice(existingIdx, 1)[0];
       existing.hitCount = (existing.hitCount || 1) + 1;
+      const portSet = new Set<number>(existing.ports && existing.ports.length ? existing.ports : [Number(existing.dport) || 0]);
+      portSet.add(portNum);
+      existing.ports = Array.from(portSet);
       existing.peakMse = Math.max(
         existing.peakMse || Number(existing.reconstruction_error || 0),
         mse
@@ -139,6 +143,7 @@ export function prependToStream(data: any, isAnomaly: boolean): void {
       if (data.is_blocklist !== undefined) existing.is_blocklist = data.is_blocklist;
       if (data.feature_contributions) existing.feature_contributions = data.feature_contributions;
       if (data.top_deviations) existing.top_deviations = data.top_deviations;
+      if (data.top_drivers && data.top_drivers.length > 0) existing.top_drivers = data.top_drivers;
       if (data.raw_features) existing.raw_features = data.raw_features;
       state.streamEvents.unshift(existing);
     } else {
@@ -154,6 +159,11 @@ export function prependToStream(data: any, isAnomaly: boolean): void {
         process_name: data.process_name,
         stage: data.stage,
         is_blocklist: data.is_blocklist,
+        hitCount: 1,
+        peakMse: mse,
+        groupKey,
+        ports: [portNum],
+        top_drivers: data.top_drivers || undefined,
         time: data.timestamp ? formatTimestampToTimeStr(data.timestamp) : nowTimeStr(),
         timestamp: data.timestamp || new Date().toISOString(),
         reconstruction_error: mse || null,

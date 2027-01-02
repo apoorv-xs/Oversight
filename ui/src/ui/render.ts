@@ -46,7 +46,7 @@ export function renderStreamList(): void {
     const activeAnoms: StreamEvent[] = [];
     for (const e of state.streamEvents) {
       if (!e.isAnomaly || e.isSafe || isUserLaptop(e)) continue;
-      const gk = e.groupKey || `${e.process_name || e.src_host || e.src}|${e.dst}|${e.dport}`;
+      const gk = e.groupKey || `${e.process_name || e.src_host || e.src}|${e.dst}`;
       if (!seenGroupKeys.has(gk)) {
         seenGroupKeys.add(gk);
         activeAnoms.push(e);
@@ -224,6 +224,8 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
     const safeIdAttr = escapeHtml(event.id);
     const safeTime = escapeHtml(event.time);
     const safePortNum = Number(event.dport) || 0;
+    const uniquePorts = event.ports && event.ports.length > 0 ? event.ports : [safePortNum];
+    const portSuffix = uniquePorts.length > 1 ? ` (${uniquePorts.length} ports)` : `:${safePortNum}`;
     const isLocal = checkIsLocalConnection(event.src, event.dst);
     let localTag = '';
     if (isLocal) {
@@ -251,7 +253,7 @@ function renderAnomalyView(container: HTMLElement, isUserLaptop: (e: any) => boo
 
     return `<div id="stream-item-${safeIdAttr}" class="${cls.trim()}" data-ev-select="${safeIdAttr}">
       <div class="matrix-line" style="font-weight:700;opacity:0.7;"><span>&gt; ${safeTime}${localTag}</span><span style="display:inline-flex;align-items:center;gap:2px;flex-shrink:0;">${groupBadge}${statusStr}</span></div>
-      <div class="matrix-line"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block;" title="${srcDisplay} -&gt; ${dstDisplay}:${safePortNum}">${procBadge}${srcDisplay} &rarr; ${dstDisplay}:${safePortNum}</span></div>
+      <div class="matrix-line"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;display:block;" title="${srcDisplay} -&gt; ${dstDisplay}${escapeHtml(portSuffix)}">${procBadge}${srcDisplay} &rarr; ${dstDisplay}${escapeHtml(portSuffix)}</span></div>
       ${devBadges}
       ${detailsLine}
     </div>`;
@@ -357,11 +359,35 @@ export function showExplainabilityModal(eventId: string): void {
   };
 
   const topDevs = event.top_deviations || [];
-  const contributions = event.feature_contributions || {};
+  const topDrivers = event.top_drivers || [];
+  const isBlocklistHit = event.stage === 'Stage 1' || Boolean(event.is_blocklist);
 
   let barsHtml = '';
-  if (topDevs.length > 0) {
-    barsHtml = topDevs.map((dev, i) => {
+  if (isBlocklistHit) {
+    barsHtml += `<div style="background: rgba(255,42,42,0.08); border: 1px solid rgba(255,42,42,0.35); border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; font-size: 0.76rem; color: #ff8a80; font-weight: 600;">Matched FireHOL Level 1 threat blocklist</div>`;
+  }
+  if (topDrivers.length > 0) {
+    barsHtml += topDrivers.slice(0, 5).map((drv, i) => {
+      const pct = Math.min(Math.max(Number(drv.pct) || 0, 4), 100);
+      const isTop1 = i === 0;
+      const dirLabel = escapeHtml(drv.direction || 'high');
+      const dirColor = drv.direction === 'low' ? '#38bdf8' : 'var(--status-danger)';
+      return `
+        <div style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-size: 0.78rem; font-weight: 600; color: #ffffff;">${escapeHtml(drv.label)}</span>
+              <span style="font-family: var(--font-mono); font-size: 0.68rem; font-weight: 700; color: ${dirColor}; text-transform: uppercase;">${dirLabel}</span>
+            </div>
+            <span style="font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700; color: ${isTop1 ? 'var(--status-danger)' : 'var(--status-warn)'}; background: ${isTop1 ? 'rgba(255,42,42,0.15)' : 'rgba(255,179,0,0.12)'}; padding: 2px 8px; border-radius: 4px;">${Math.round(Number(drv.pct) || 0)}%</span>
+          </div>
+          <div style="width: 100%; height: 6px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden;">
+            <div style="width: ${pct}%; height: 100%; background: ${isTop1 ? 'linear-gradient(90deg, #ff9100, #ff2a2a)' : 'linear-gradient(90deg, #ffb300, #ff7043)'}; border-radius: 3px;"></div>
+          </div>
+        </div>`;
+    }).join('');
+  } else if (topDevs.length > 0) {
+    barsHtml += topDevs.map((dev, i) => {
       const label = featureLabels[dev.feature] || dev.feature;
       const pct = Math.min(Math.max(dev.contribution_pct, 4), 100);
       const isTop1 = i === 0;
@@ -390,7 +416,7 @@ export function showExplainabilityModal(eventId: string): void {
           </div>
         </div>`;
     }).join('');
-  } else {
+  } else if (!isBlocklistHit) {
     barsHtml = `<div style="font-size:0.75rem;color:var(--text-tertiary);text-align:center;padding:20px 0;">Anomaly flagged via Threat Intel Blocklist or legacy statistical threshold.</div>`;
   }
 

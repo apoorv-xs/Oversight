@@ -385,15 +385,14 @@ export async function renderWhitelistManager(): Promise<void> {
 
 export async function removeWhitelistEntry(src: string, dst: string, dport: number): Promise<void> {
   audio.playClick();
-  if (!confirm(`Are you sure you want to remove whitelist rule for ${src} -> ${dst}:${dport}?`)) return;
   try {
     await removeWhitelistRule(src, dst, dport);
-    showAnomalyToast({ time: nowTimeStr(), src: 'WHITELIST_ENG', dst: 'LOCAL_KERNEL', dport: String(dport), alert_type: 'Rule Terminated', isSafe: true, reconstruction_error: 0.0 });
+    showSystemToast('WHITELIST REMOVED', `Removed whitelist rule for ${src} -> ${dst}:${dport}.`, false);
     renderWhitelistManager();
     await fetchWhitelist();
     renderStreamList();
   } catch (e) {
-    alert('Network error deleting whitelist entry.');
+    showSystemToast('WHITELIST ERROR', 'Failed to delete whitelist entry.', true);
   }
 }
 (window as any).removeWhitelistEntry = removeWhitelistEntry;

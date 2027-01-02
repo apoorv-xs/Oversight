@@ -62,6 +62,8 @@ export interface StreamEvent {
   hitCount?: number;
   peakMse?: number;
   groupKey?: string;
+  ports?: number[];
+  top_drivers?: Array<{ label: string; pct: number; direction: string }>;
   time: string;
   timestamp?: string;
   reconstruction_error?: number | null;
