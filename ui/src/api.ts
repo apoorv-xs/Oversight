@@ -288,6 +288,7 @@ function applyTick(tick: TelemetryTick): void {
     } else if (tick.capture_status === 'live_sockets') {
       liveBadge.textContent = 'LIVE CAPTURE (SOCKETS)';
       liveBadge.className = 'mode-pill live';
+      liveBadge.title = 'Live Windows IPv4/IPv6 process & connection visibility + FireHOL Stage 1 active. Run as Administrator (or install Npcap without Admin-only restriction) for full 14-feature wire-packet AI scoring.';
     } else {
       liveBadge.textContent = 'DEMO MODE';
       liveBadge.className = 'mode-pill demo';
@@ -547,6 +548,7 @@ export async function updateBackgroundStats(): Promise<void> {
       } else if (snap.capture_status === 'live_sockets') {
         liveBadge.textContent = 'LIVE CAPTURE (SOCKETS)';
         liveBadge.className = 'mode-pill live';
+        liveBadge.title = 'Live Windows IPv4/IPv6 process & connection visibility + FireHOL Stage 1 active. Run as Administrator (or install Npcap without Admin-only restriction) for full 14-feature wire-packet AI scoring.';
       } else {
         liveBadge.textContent = 'DEMO MODE';
         liveBadge.className = 'mode-pill demo';

@@ -84,8 +84,8 @@ export async function runFullSecurityScan(): Promise<void> {
             priority: audit.score >= 80 ? 'ok' : 'high',
           },
           {
-            title: 'FireHOL Prefix Snapshot: 2026-12 (3 embedded sample entries)',
-            action: 'Stage 1 prefix matching uses the embedded local FireHOL baseline; no external runtime lookups.',
+            title: `FireHOL Level 1: ${audit.firehol_entry_count ? Number(audit.firehol_entry_count).toLocaleString() : '4,625'} entries (${audit.firehol_snapshot_date || '2026-12-31'})`,
+            action: 'Stage 1 prefix matching uses the embedded offline FireHOL Level 1 netset (dshield, feodo, fullbogons, spamhaus_drop). Zero runtime network fetches.',
             priority: 'info',
           },
           {

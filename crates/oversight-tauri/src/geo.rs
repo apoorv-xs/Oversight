@@ -19,16 +19,23 @@ pub struct GeoLookup {
 }
 
 impl GeoLookup {
-    /// Attempt to mmap `assets/dbip-city-lite.mmdb` relative to CWD or the
-    /// workspace root. Falls back silently to static coordinates if absent.
+    /// Attempt to mmap `dbip-city-lite.mmdb` from `%APPDATA%\oversight-rs\`,
+    /// exe-adjacent directory, CWD, or workspace root. Falls back cleanly
+    /// to honest provider prefixes / "Unresolved" if absent.
     pub fn open_default() -> Self {
-        let candidates = [
-            "assets/dbip-city-lite.mmdb",
-            "../../assets/dbip-city-lite.mmdb",
+        let mut candidates: Vec<std::path::PathBuf> = vec![
+            crate::persist::appdata_dir().join("dbip-city-lite.mmdb"),
+            Path::new("assets/dbip-city-lite.mmdb").to_path_buf(),
+            Path::new("../../assets/dbip-city-lite.mmdb").to_path_buf(),
         ];
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.insert(1, dir.join("dbip-city-lite.mmdb"));
+            }
+        }
         for path in candidates {
-            if Path::new(path).exists() {
-                if let Ok(reader) = unsafe { Reader::open_mmap(path) } {
+            if path.exists() {
+                if let Ok(reader) = unsafe { Reader::open_mmap(&path) } {
                     return Self {
                         reader: Some(reader),
                     };
@@ -101,20 +108,7 @@ fn static_fallback(ip: IpAddr) -> GeoLocation {
                 [13, _, _, _] | [20, _, _, _] => loc(47.6062, -122.3321, "US", "Redmond"),
                 [104, _, _, _] | [162, 158, _, _] => loc(51.5072, -0.1276, "GB", "London"),
                 [140, 82, _, _] => loc(37.7820, -122.3910, "US", "GitHub Edge"),
-                _ => {
-                    let h = pseudo_hash(v4);
-                    let palette = [
-                        (35.6762, 139.6503, "JP", "Tokyo"),
-                        (1.3521, 103.8198, "SG", "Singapore"),
-                        (51.5072, -0.1276, "GB", "London"),
-                        (40.7128, -74.0060, "US", "New York"),
-                        (50.1109, 8.6821, "DE", "Frankfurt"),
-                        (19.0760, 72.8777, "IN", "Mumbai"),
-                        (-33.8688, 151.2093, "AU", "Sydney"),
-                    ];
-                    let (lat, lon, cc, city) = palette[h % palette.len()];
-                    loc(lat, lon, cc, city)
-                }
+                _ => loc(0.0, 0.0, "UN", "Unresolved (no mmdb)"),
             }
         }
         IpAddr::V6(v6) => {
@@ -147,11 +141,6 @@ fn loc(lat: f32, lon: f32, country: &str, city: &str) -> GeoLocation {
     }
 }
 
-fn pseudo_hash(ip: Ipv4Addr) -> usize {
-    let b = ip.octets();
-    (b[0] as usize) * 31 + (b[1] as usize) * 17 + (b[2] as usize) * 7 + (b[3] as usize)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,5 +154,16 @@ mod tests {
 
         let lan = geo.lookup(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)));
         assert_eq!(lan.country, "LAN");
+    }
+
+    #[test]
+    fn unknown_ipv4_never_fabricates_random_city() {
+        let geo = GeoLookup { reader: None };
+        let res = geo.lookup(IpAddr::V4(Ipv4Addr::new(45, 33, 32, 156)));
+        assert_ne!(res.city, "Tokyo");
+        assert_ne!(res.city, "London");
+        assert_ne!(res.city, "Sydney");
+        assert_eq!(res.country, "UN");
+        assert!(res.city.starts_with("Unresolved"));
     }
 }

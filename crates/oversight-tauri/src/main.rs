@@ -30,12 +30,48 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 
 const EMBEDDED_MODEL_JSON: &str = include_str!("../../../assets/model_weights.json");
 
-const SAMPLE_FIREHOL: &str = "\
-# Embedded baseline sample of high-risk test prefixes
-185.220.101.1
-198.51.100.0/24
-203.0.113.0/24
-";
+const FIREHOL_LEVEL1_NETSET: &str = include_str!("../../../assets/firehol_level1.netset");
+
+fn parse_firehol_snapshot_date(netset: &str) -> String {
+    for line in netset.lines().take(25) {
+        if let Some(rest) = line.strip_prefix("# Source File Date:") {
+            return rest.trim().to_string();
+        }
+    }
+    "unknown".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SettingsFile {
+    sensitivity_mult: f32,
+    flow_timeout_s: u32,
+    whitelist: Vec<WhitelistEntry>,
+}
+
+impl Default for SettingsFile {
+    fn default() -> Self {
+        Self {
+            sensitivity_mult: 1.0,
+            flow_timeout_s: 5,
+            whitelist: Vec::new(),
+        }
+    }
+}
+
+fn settings_path() -> std::path::PathBuf {
+    persist::appdata_dir().join("settings.json")
+}
+
+fn save_settings(sensitivity_mult: f32, flow_timeout_s: u32, whitelist: &[WhitelistEntry]) {
+    let payload = SettingsFile {
+        sensitivity_mult,
+        flow_timeout_s,
+        whitelist: whitelist.to_vec(),
+    };
+    if let Ok(json) = serde_json::to_vec_pretty(&payload) {
+        let _ = persist::atomic_write(&settings_path(), &json);
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WhitelistEntry {
@@ -106,6 +142,8 @@ pub struct HostAuditDto {
     pub is_elevated: bool,
     pub risky_ports: Vec<u16>,
     pub total_sockets: usize,
+    pub firehol_entry_count: usize,
+    pub firehol_snapshot_date: String,
     pub notes: Vec<String>,
 }
 
@@ -121,6 +159,8 @@ struct SharedState {
     baseline_flows: u64,
     sensitivity_mult: f32,
     flow_timeout_s: u32,
+    firehol_entry_count: usize,
+    firehol_snapshot_date: String,
     audit_score: u8,
     whitelist: Vec<WhitelistEntry>,
     allowlist: Allowlist,
@@ -306,6 +346,7 @@ fn retrain_normal_flow(
                 dst: dst.clone(),
                 dport,
             });
+            save_settings(s.sensitivity_mult, s.flow_timeout_s, &s.whitelist);
         }
         if !has_feat {
             if let Some(saved) = s.recent_features.get(&(src.clone(), dst.clone(), dport)) {
@@ -390,6 +431,10 @@ fn run_host_audit(state: State<'_, AppState>) -> HostAuditDto {
     if let Ok(mut s) = state.shared.lock() {
         s.audit_score = report.score;
     }
+    let (firehol_entry_count, firehol_snapshot_date) = {
+        let s = state.shared.lock().unwrap();
+        (s.firehol_entry_count, s.firehol_snapshot_date.clone())
+    };
     HostAuditDto {
         score: report.score,
         fw_domain: report.fw_domain,
@@ -399,6 +444,8 @@ fn run_host_audit(state: State<'_, AppState>) -> HostAuditDto {
         is_elevated: report.is_elevated,
         risky_ports: report.risky_ports,
         total_sockets,
+        firehol_entry_count,
+        firehol_snapshot_date,
         notes: report.notes,
     }
 }
@@ -418,6 +465,7 @@ fn remove_whitelist(
     let mut s = state.shared.lock().unwrap();
     s.whitelist
         .retain(|w| !(w.src == src && w.dst == dst && w.dport == dport));
+    save_settings(s.sensitivity_mult, s.flow_timeout_s, &s.whitelist);
     Ok(())
 }
 
@@ -465,7 +513,9 @@ fn remove_allowlist_entry(kind: String, value: String, state: State<'_, AppState
 
 #[tauri::command]
 fn set_flow_timeout(seconds: u32, state: State<'_, AppState>) -> Result<(), String> {
-    state.shared.lock().unwrap().flow_timeout_s = seconds.clamp(2, 30);
+    let mut s = state.shared.lock().unwrap();
+    s.flow_timeout_s = seconds.clamp(2, 30);
+    save_settings(s.sensitivity_mult, s.flow_timeout_s, &s.whitelist);
     Ok(())
 }
 
@@ -476,7 +526,9 @@ fn set_sensitivity(preset: String, state: State<'_, AppState>) -> Result<(), Str
         "conservative" => 1.45,
         _ => 1.0,
     };
-    state.shared.lock().unwrap().sensitivity_mult = mult;
+    let mut s = state.shared.lock().unwrap();
+    s.sensitivity_mult = mult;
+    save_settings(s.sensitivity_mult, s.flow_timeout_s, &s.whitelist);
     Ok(())
 }
 
@@ -490,7 +542,9 @@ fn reset_baseline(state: State<'_, AppState>) -> Result<(), String> {
     if let Ok(json) = serde_json::to_vec(&state.engine.snapshot().to_weights_file()) {
         let _ = persist::atomic_write(&weights_path(), &json);
     }
-    state.shared.lock().unwrap().whitelist.clear();
+    let mut s = state.shared.lock().unwrap();
+    s.whitelist.clear();
+    save_settings(s.sensitivity_mult, s.flow_timeout_s, &s.whitelist);
     Ok(())
 }
 
@@ -537,7 +591,13 @@ fn main() {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
 
-    let blocklist = Blocklist::from_netset(SAMPLE_FIREHOL);
+    let saved_settings: SettingsFile = persist::read_with_bak_fallback(&settings_path())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
+    let blocklist = Blocklist::from_netset(FIREHOL_LEVEL1_NETSET);
+    let firehol_entry_count = blocklist.len();
+    let firehol_snapshot_date = parse_firehol_snapshot_date(FIREHOL_LEVEL1_NETSET);
     let geo = geo::GeoLookup::open_default();
 
     let proc_map = process_map::ProcessMap::new();
@@ -564,10 +624,12 @@ fn main() {
         ai_anomalies: 0,
         blocklist_hits: 0,
         baseline_flows: 0,
-        sensitivity_mult: 1.0,
-        flow_timeout_s: 5,
+        sensitivity_mult: saved_settings.sensitivity_mult.clamp(0.4, 3.0),
+        flow_timeout_s: saved_settings.flow_timeout_s.clamp(2, 30),
+        firehol_entry_count,
+        firehol_snapshot_date,
         audit_score: initial_audit.score,
-        whitelist: Vec::new(),
+        whitelist: saved_settings.whitelist,
         allowlist,
         dedup: AlertDeduplicator::default(),
         active_flow_seen: HashMap::new(),
@@ -958,4 +1020,20 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_firehol_level1_netset_loads_and_matches() {
+        let bl = Blocklist::from_netset(FIREHOL_LEVEL1_NETSET);
+        assert!(bl.len() > 1000, "expected >1000 FireHOL entries, got {}", bl.len());
+        let date = parse_firehol_snapshot_date(FIREHOL_LEVEL1_NETSET);
+        assert!(date.contains("2026"), "unexpected snapshot date: {date}");
+        assert!(bl.is_malicious("1.10.16.5".parse().unwrap()));
+        assert!(!bl.is_malicious("8.8.8.8".parse().unwrap()));
+        assert!(!bl.is_malicious("1.1.1.1".parse().unwrap()));
+    }
 }

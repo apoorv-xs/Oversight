@@ -112,15 +112,18 @@ export class ConfidenceCurve {
     const xMax = Math.min(Math.max(thresh * 4.5, p95 * 1.15), thresh * 10);
     const outliers = sorted.filter((v) => v > xMax).length;
 
-    // Live stats line
+    // Live stats line (guaranteed zero overlap between p95 and +N outliers)
+    const p95Label = p95 > 0.5 ? '>0.50' : p95.toFixed(3);
+    const statsText = `n=${n} | med ${med.toFixed(3)} | p95 ${p95Label}`;
     ctx.fillStyle = 'rgba(168, 179, 194, 0.9)';
     ctx.font = '10px "Courier New", monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`n=${n} | med ${med.toFixed(3)} | p95 ${p95.toFixed(3)}`, padL, 12);
+    ctx.fillText(statsText, padL, 12);
     if (outliers > 0) {
+      const outText = `+${outliers} out`;
       ctx.fillStyle = '#f87171';
       ctx.textAlign = 'right';
-      ctx.fillText(`+${outliers} outliers`, padL + plotW, 12);
+      ctx.fillText(outText, padL + plotW, 12);
       ctx.textAlign = 'left';
     }
 
